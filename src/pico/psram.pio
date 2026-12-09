@@ -1,8 +1,9 @@
-; SPI master for the PicoCalc's 8 MB PSRAM (ESP-PSRAM64H / APS6404 type).
+; SPI master for the PicoCalc's 8 MB PSRAM (APS6404 / ESP-PSRAM64H type).
 ; Side-set bit 0 = CS (active low), bit 1 = SCK.  Each transaction is
 ; pushed as: [bits to write][bits to read][write bytes...] and the read
-; bytes come back through the RX FIFO.  One extra clock is inserted
-; before reading so data can be sampled safely at high clock rates.
+; bytes come back through the RX FIFO.  Reading starts with the clock
+; after the last bit written; psram.c measures at start-up how many bits
+; late the chip's answer arrives on this board and lines the bytes up.
 ;
 ; SPDX-License-Identifier: MIT
 
@@ -16,7 +17,6 @@ wloop:
     out pins, 1         side 0b00
     jmp x--, wloop      side 0b10
     jmp !y, begin       side 0b00
-    nop                 side 0b10
     jmp rmid            side 0b00
 rloop:
     in pins, 1          side 0b00
@@ -25,7 +25,7 @@ rmid:
 
 % c-sdk {
 #include "hardware/gpio.h"
-static inline void psram_spi_program_init(PIO pio, uint sm, uint offset, float clkdiv,
+static inline void psram_spi_program_init(PIO pio, uint sm, uint offset, uint clkdiv,
                                           uint pin_cs, uint pin_mosi, uint pin_miso) {
     pio_sm_config c = psram_spi_program_get_default_config(offset);
     sm_config_set_out_pins(&c, pin_mosi, 1);
@@ -33,7 +33,9 @@ static inline void psram_spi_program_init(PIO pio, uint sm, uint offset, float c
     sm_config_set_sideset_pins(&c, pin_cs);
     sm_config_set_out_shift(&c, false, true, 8);
     sm_config_set_in_shift(&c, false, true, 8);
-    sm_config_set_clkdiv(&c, clkdiv);
+    sm_config_set_clkdiv_int_frac(&c, (uint16_t)clkdiv, 0); /* whole cycles: no jitter on SCK */
+    /* CS high and SCK low before the pins are handed to the PIO */
+    pio_sm_set_pins_with_mask(pio, sm, 1u << pin_cs, (1u << pin_cs) | (1u << (pin_cs + 1)) | (1u << pin_mosi));
     pio_sm_set_consecutive_pindirs(pio, sm, pin_cs, 2, true);
     pio_sm_set_consecutive_pindirs(pio, sm, pin_mosi, 1, true);
     pio_sm_set_consecutive_pindirs(pio, sm, pin_miso, 1, false);
@@ -41,6 +43,7 @@ static inline void psram_spi_program_init(PIO pio, uint sm, uint offset, float c
     pio_gpio_init(pio, pin_mosi);
     pio_gpio_init(pio, pin_cs);
     pio_gpio_init(pio, pin_cs + 1);
+    gpio_set_pulls(pin_miso, true, false); /* reads 1s when no chip answers */
     hw_set_bits(&pio->input_sync_bypass, 1u << pin_miso);
     pio_sm_init(pio, sm, offset, &c);
     pio_sm_set_enabled(pio, sm, true);

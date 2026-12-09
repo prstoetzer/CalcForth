@@ -26,6 +26,7 @@ void __attribute__((used)) hardfault_c(uint32_t *frame) {
         frame[7] = 0x01000000u;                              /* Thumb state */
         return;
     }
+    pico_save_time();
     watchdog_reboot(0, 0, 10);
     for (;;) tight_loop_contents();
 }

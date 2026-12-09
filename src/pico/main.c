@@ -37,9 +37,11 @@ static void banner(bool psram) {
     forth_puts(buf);
     forth_cr();
     if (psram) {
-        forth_puts("PSRAM 8 MB");
-        forth_cr();
-    }
+        snprintf(buf, sizeof buf, "PSRAM %lu MB", (unsigned long)(hal_psram_size() >> 20));
+        forth_puts(buf);
+    } else
+        forth_puts("No PSRAM found (.PSRAM says why)");
+    forth_cr();
     if (fs_ready()) {
         uint64_t fr, tot;
         const char *lab = fs_label();
@@ -53,7 +55,7 @@ static void banner(bool psram) {
         forth_puts("No SD card");
         forth_cr();
     }
-    if (!kbd_present()) {
+    if (!kbd_wait(2000)) {
         forth_puts("Keyboard controller not responding");
         forth_cr();
     }

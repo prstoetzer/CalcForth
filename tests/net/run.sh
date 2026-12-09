@@ -7,7 +7,7 @@ FORTH=$(realpath "$1")
 cd "$(dirname "$(realpath "$0")")"
 WORK=$(mktemp -d)
 cp ./*.py ./*.fs "$WORK"/
-cp ../../examples/weather.fs "$WORK"/
+cp ../../examples/weather.fs ../../examples/selftest.fs ../../examples/hello-net.fs "$WORK"/
 cd "$WORK"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 \
     -subj "/CN=test.lan" -addext "subjectAltName=DNS:test.lan,IP:10.77.0.1" 2>/dev/null
@@ -38,5 +38,7 @@ python3 drive.py "$FORTH" > drive.out 2>&1 || true
 check "telnet, TCP server, WGET, CURL" drive.out "21 passed, 0 failed"
 python3 rejoin.py "$FORTH" > rejoin.out 2>&1 || true
 check "rejoining a lost network" rejoin.out "rejoin PASS"
+"$FORTH" -q selftest-net.fs < /dev/null > st.out 2>&1 || true
+check "self-test with the network" st.out " 0 failed"
 echo "$fails failed"
 [ $fails -eq 0 ]

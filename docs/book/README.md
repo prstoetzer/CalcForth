@@ -1,6 +1,6 @@
 # Programming the PicoCalc in Forth
 
-A tutorial for [CalcForth](../../README.md) 1.1.1 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
+A tutorial for [CalcForth](../../README.md) 1.2.0 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
 
 ## Contents
 
@@ -43,7 +43,7 @@ Forth is small enough to understand completely. The whole language is a dictiona
 
 ### What you need
 
-- A PicoCalc running CalcForth 1.1.1. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
+- A PicoCalc running CalcForth 1.2.0. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
 - An SD card, from Chapter 13 on, to keep your programs.
 - For Part III, a Pico 2 W and a 2.4 GHz Wi-Fi network.
 
@@ -2059,7 +2059,7 @@ At power-up, CalcForth loads `autoexec.fs` from `/forth`, or from the top of the
 \ Needs a PicoCalc
 \ autoexec.fs - run at power-up
 1 FONT                  \ the standard 6x12 font
--300 TIMEZONE           \ US Eastern standard time
+S" America/New_York" TZ \ my time zone (Chapter 18)
 INCLUDE /forth/tools.fs \ my own words
 .( Ready.) CR
 ```
@@ -2733,7 +2733,7 @@ This chapter collects the words for the rest of the PicoCalc: the battery, the l
 | `BATTERY` | ( -- percent ) | the battery's charge, or −1 if it is not known |
 | `CHARGING?` | ( -- flag ) | is the battery charging? |
 | `POWER-OFF` | ( -- ) | switch the PicoCalc off |
-| `BIOS-VERSION` | ( -- n ) | the keyboard controller's firmware version |
+| `BIOS-VERSION` | ( -- n ) | the keyboard controller's firmware version: 16 for 1.6, 0 for one older than 1.6 |
 
 The battery is looked after by the PicoCalc's keyboard controller, a small processor of its own that CalcForth talks to. `POWER-OFF` needs version 1.4 or later of its firmware, called the BIOS. The status line shows the battery level all the time, with a `+` while charging; a program can show it in its own way:
 
@@ -2763,14 +2763,25 @@ The battery is looked after by the PicoCalc's keyboard controller, a small proce
 | `SET-TIME` | ( sec min hour day month year -- ) | set the clock to local time |
 | `TIME&DATE` | ( -- sec min hour day month year ) | read it |
 | `.TIME` | ( -- ) | print the date and time |
-| `TIMEZONE` | ( minutes -- ) | local time's offset from UTC |
-| `TIMEZONE@` | ( -- minutes ) | the offset in use |
+| `TZ` | ( c-addr u -- ) | your time zone, with its daylight saving time |
+| `TZ@` | ( -- c-addr u ) | the zone set by `TZ` |
+| `TIMEZONE` | ( minutes -- ) | a fixed offset from UTC instead |
+| `TIMEZONE@` | ( -- minutes ) | the offset in use now |
+| `UTC-TIME&DATE` `.UTC` | | the same as `TIME&DATE` and `.TIME`, in UTC |
+| `CLOCK-SET?` | ( -- flag ) | has the clock been set since power-up? |
 
 ```forth
 0 30 14 8 12 2026 SET-TIME .TIME   \ → 2026-12-08 14:30:00
 ```
 
-The PicoCalc has no battery-backed clock, so the time survives `REBOOT` but not switching off. On the Pico 2 W, CalcForth sets the clock from the internet each time it joins a Wi-Fi network (Chapter 19), and all it needs to know is your time zone, in minutes from UTC: `-300 TIMEZONE` for US Eastern standard time, `60 TIMEZONE` for Central Europe in winter. A line in `autoexec.fs` is the place for it. Daylight saving time is not applied automatically, so change the offset when the clocks change.
+The PicoCalc has no battery-backed clock, so the time survives `REBOOT` but not switching off. On the Pico 2 W, CalcForth sets the clock from the internet each time it joins a Wi-Fi network (Chapter 19), and all it needs to know is your time zone. `TZ` takes the zone's name, and moves to and from daylight saving time by itself; `.TIME` then shows the zone too:
+
+```forth
+S" America/New_York" TZ
+.TIME   \ → 2026-12-08 09:30:00 EST
+```
+
+About sixty names are built in, from `America/Los_Angeles` to `Pacific/Auckland` (the manual lists them). For anywhere else, give the zone's rule in the form Unix uses, which a computer keeps as the last line of the zone's file in `/usr/share/zoneinfo`: `S" CET-1CEST,M3.5.0,M10.5.0/3" TZ` is Central Europe, an hour east of UTC, on summer time from the last Sunday of March to the last Sunday of October. `TIMEZONE` sets a fixed offset in minutes instead, such as `-300 TIMEZONE`. A line in `autoexec.fs` is the place for either.
 
 Here is a clock in the large font:
 
@@ -2813,6 +2824,7 @@ The PicoCalc has an 8 MB PSRAM chip, more than thirty times the size of the dict
 | Word | Stack | Meaning |
 |---|---|---|
 | `PSRAM-SIZE` | ( -- u ) | bytes of PSRAM, 0 if there is none |
+| `.PSRAM` | ( -- ) | what CalcForth found at start-up, or why there is no PSRAM |
 | `PSRAM@` `PSRAM!` | ( paddr -- x ) ( x paddr -- ) | fetch, store a cell |
 | `PSRAMC@` `PSRAMC!` | ( paddr -- char ) ( char paddr -- ) | fetch, store a byte |
 | `>PSRAM` | ( addr paddr u -- ) | copy u bytes from memory to PSRAM |
@@ -2997,10 +3009,18 @@ On the test network everything is in one computer, so the replies take no time a
 
 ### The time from the internet
 
-Each time it connects, CalcForth asks a time server, `pool.ntp.org`, for the time, and sets the clock. With `TIMEZONE` set (Chapter 18), `.TIME` shows local time without your ever having to set it. `NTP-SYNC` ( -- ior ) sets the clock again at once, and `NTP-SERVER` ( c-addr u -- ) chooses another time server, such as one on your own network:
+Each time it connects, CalcForth asks a time server, `pool.ntp.org`, for the time, and sets the clock to within a few milliseconds; it asks again every six hours, and if a request fails it tries again a minute later, then after longer and longer waits. With `TZ` set (Chapter 18), `.TIME` shows local time without your ever having to set it. `NTP-SYNC` ( -- ior ) sets the clock again at once, `NTP-SERVER` ( c-addr u -- ) chooses another time server, such as one on your own network, `NTP-SERVER@` ( -- c-addr u ) tells you which one is in use, and `.NTP` shows how things stand:
 
 ```forth
 NTP-SYNC .        \ → 0
+.NTP
+```
+
+```
+NTP server: pool.ntp.org
+Last sync:  2 s ago from 162.159.200.1
+Clock moved +0.004 s, round trip 23 ms
+Next sync:  in 5 h 59 min
 ```
 
 ### When the network fails
@@ -3354,11 +3374,13 @@ The PicoCalc's keyboard is fine for trying things out, but for long programs a c
 
 Everything CalcForth prints also goes out of the PicoCalc's USB-C port, as a serial line at 115200 baud (8 data bits, no parity, 1 stop bit), and out of the Pico's own USB port, as a USB serial device. Whatever arrives from either is treated exactly like typing on the keyboard. Connect a computer and run a terminal program, and you can use CalcForth from the computer's keyboard and screen, with the line editor and the screen editor working as usual. Arrow keys, function keys and the rest arrive as the escape sequences terminals send, and CalcForth understands them.
 
-On Linux or a Mac, the terminal program can be `screen`, `tio` or `picocom`; on Linux the PicoCalc usually appears as `/dev/ttyUSB0` or `/dev/ttyACM0`:
+On Linux or a Mac, the terminal program can be `screen`, `tio` or `picocom`. On a Mac the USB-C port appears as `/dev/cu.usbserial-` followed by a number (or `/dev/cu.wchusbserial...` with the chip maker's driver) and the Pico's own port as `/dev/cu.usbmodem...`; on Linux they are usually `/dev/ttyUSB0` and `/dev/ttyACM0`:
 
 ```
 screen /dev/ttyACM0 115200
 ```
+
+A terminal that opens the Pico's own port is greeted with a line from CalcForth; on either port, press Enter for the `ok` prompt.
 
 On Windows, PuTTY or Windows Terminal can open the COM port that appears when the PicoCalc is plugged in.
 
@@ -3508,12 +3530,12 @@ This appendix gathers the words of this book in one place, by subject, with the 
 | Console | `FONT` `COLS` `ROWS` `CHAR-SIZE` `AT-XY` `AT-XY?` `?CR` `INK` `PAPER` `PALETTE!` `PALETTE@` `CURSOR-ON` `CURSOR-OFF` `STATUS-ON` `STATUS-OFF` `STATUS-UPDATE` `REDRAW` `DISPLAY` `OUT` | 14 |
 | Graphics | `RGB` `COLOR` `COLOR@` `PLOT` `PIXEL` `PIXEL@` `LINE` `RECT` `FILL-RECT` `CIRCLE` `FILL-CIRCLE` `ELLIPSE` `FILL-ELLIPSE` `TRIANGLE` `FILL-TRIANGLE` `FILL-SCREEN` `BLIT` `GTEXT` `GTEXT-BG` | 15 |
 | Keyboard | `KEY` `KEY?` `INKEY` `EKEY` `WAIT-KEY` `KEY-DOWN?` and the `K-` constants | 16 |
-| Time | `MS` `SECONDS` `TICKS` `UTIME` `TIME&DATE` `SET-TIME` `.TIME` `TIMEZONE` `TIMEZONE@` `TIME-IT` | 16, 18 |
+| Time | `MS` `SECONDS` `TICKS` `UTIME` `TIME&DATE` `SET-TIME` `.TIME` `TZ` `TZ@` `TIMEZONE` `TIMEZONE@` `UTC-TIME&DATE` `.UTC` `CLOCK-SET?` `TIME-IT` | 16, 18 |
 | Random numbers | `RND` `RANDOM` `FRANDOM` `SEED` | 16 |
 | Sound | `BEEP` `TONE` `SOUND` `QUIET` `VOLUME` `VOLUME@` `PLAY` `PLAYING?` | 17 |
 | Power | `BATTERY` `CHARGING?` `POWER-OFF` `BIOS-VERSION` `BACKLIGHT` `KBD-BACKLIGHT` | 18 |
 | The Pico | `CPU-TEMP` `CPU-MHZ` `LCD-MHZ` `KEYBOARD?` `SD?` `REBOOT` `BOOTSEL` | 18 |
-| PSRAM | `PSRAM-SIZE` `PSRAM@` `PSRAM!` `PSRAMC@` `PSRAMC!` `>PSRAM` `PSRAM>` | 18 |
+| PSRAM | `PSRAM-SIZE` `.PSRAM` `PSRAM@` `PSRAM!` `PSRAMC@` `PSRAMC!` `>PSRAM` `PSRAM>` | 18 |
 | Pins | `PIN-INPUT` `PIN-OUTPUT` `PIN-PULLUP` `PIN-PULLDOWN` `PIN!` `PIN@` `ADC@` `LED` | 18 |
 | Serial and USB | `SERIAL-ON` `SERIAL-OFF` `BAUD` `USB-ON` `USB-OFF` `USB?` | 22 |
 
@@ -3523,7 +3545,7 @@ This appendix gathers the words of this book in one place, by subject, with the 
 |---|---|---|
 | Wi-Fi | `WIFI-SETUP` `WIFI-SCAN` `WIFI-CONNECT` `WIFI-JOIN` `WIFI-WAIT` `WIFI?` `WIFI-STATUS` `.WIFI` `RSSI` `WIFI-DISCONNECT` `WIFI-ON` `WIFI-OFF` `WIFI-FORGET` `WIFI-COUNTRY` `WIFI-HOSTNAME` | 19 |
 | Addresses | `IP-ADDRESS` `.IP` `RESOLVE` `PING` | 19 |
-| Time | `NTP-SYNC` `NTP-SERVER` | 19 |
+| Time | `NTP-SYNC` `NTP-SERVER` `NTP-SERVER@` `.NTP` | 19 |
 | Connections | `TCP-CONNECT` `TLS-CONNECT` `TCP-LISTEN` `TCP-ACCEPT` `TCP-ACCEPT?` `SOCKET-PEER` `SOCKET-AVAILABLE` `SOCKET-TIMEOUT` `UDP-OPEN` `UDP-SEND` `UDP-RECEIVE` | 20 |
 | The web | `CURL` `WGET` `HTTP-GET` `HTTP-POST` `HTTP-STATUS` `TLS-CA` `TLS-CA-OFF`, and `INCLUDE` with a URL | 21 |
 | Remote console | `TELNET-ON` `TELNET-OFF` `TELNET-PASSWORD` | 22 |

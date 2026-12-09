@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include <stdio.h>
-#include <time.h>
+#include <string.h>
 #include "pico/stdlib.h"
 #include "pico/bootrom.h"
 #include "hardware/uart.h"
@@ -21,79 +21,80 @@
 #include "console.h"
 #include "gfx.h"
 #include "picocalc.h"
+#include "clock.h"
 
 /* ---------------- time ---------------- */
 uint64_t hal_us(void) { return time_us_64(); }
 void hal_delay_us(uint32_t us) { busy_wait_us_32(us); }
 
-/* The clock runs in UTC; TIME&DATE and SET-TIME work in local time,
- * TIMEZONE minutes away from UTC. */
-static int64_t utc_at_boot; /* unix seconds when time_us_64() was 0 */
+/* The clock runs in UTC as an offset from the microsecond timer, and
+ * clock.c turns it into local time.  There is no battery-backed clock:
+ * until NTP or SET-TIME set it, the time counts up from 2000-01-01. */
+static int64_t utc_us_at_boot = 946684800LL * 1000000; /* unix time when time_us_64() was 0 */
 static bool time_set;
-static int tz_minutes;
 
-static int64_t uptime_s(void) { return (int64_t)(time_us_64() / 1000000u); }
-
-int64_t hal_utc_now(void) { return (time_set ? utc_at_boot : 946684800) + uptime_s(); }
+int64_t hal_utc_us(void) { return utc_us_at_boot + (int64_t)time_us_64(); }
 bool hal_time_valid(void) { return time_set; }
-int hal_timezone(void) { return tz_minutes; }
+int hal_tz_default(int64_t utc) { return 0; }
+void hal_tz_changed(void) {}
 
-void hal_get_time(int *sec, int *min, int *hour, int *day, int *mon, int *year) {
-    time_t t = (time_t)(hal_utc_now() + (int64_t)tz_minutes * 60);
-    struct tm tm;
-    gmtime_r(&t, &tm);
-    *sec = tm.tm_sec;
-    *min = tm.tm_min;
-    *hour = tm.tm_hour;
-    *day = tm.tm_mday;
-    *mon = tm.tm_mon + 1;
-    *year = tm.tm_year + 1900;
-}
-
-static int64_t days_from_civil(int y, int m, int d) {
-    y -= m <= 2;
-    int64_t era = (y >= 0 ? y : y - 399) / 400;
-    int64_t yoe = y - era * 400;
-    int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
-}
-
-/* keep the clock across REBOOT in the watchdog scratch registers */
-#define TIME_MAGIC 0xC1C0F048u
-static void save_time(void) {
-    if (!time_set) return;
-    int64_t t = hal_utc_now();
-    watchdog_hw->scratch[0] = TIME_MAGIC;
-    watchdog_hw->scratch[1] = (uint32_t)((uint64_t)t >> 32);
-    watchdog_hw->scratch[2] = (uint32_t)t;
-    watchdog_hw->scratch[3] = (uint32_t)tz_minutes;
-}
-
-void hal_set_utc(int64_t t) {
-    utc_at_boot = t - uptime_s();
+void hal_set_utc_us(int64_t us) {
+    utc_us_at_boot = us - (int64_t)time_us_64();
     time_set = true;
-    save_time();
 }
 
-void hal_set_timezone(int minutes) {
-    tz_minutes = minutes;
-    save_time();
+/* REBOOT keeps the clock: the time goes in the watchdog scratch
+ * registers and a TZ rule in RAM that a reset leaves alone.  The timer
+ * restarts at the reset, so it also counts the time the boot loader takes. */
+#define TIME_MAGIC_S 0xC1C0F048u /* CalcForth 1.1: whole seconds */
+#define TIME_MAGIC 0xC1C0F049u   /* microseconds */
+#define ZONE_MAGIC 0xC1C0F04Au   /* the clock was not set: only the time zone */
+#define TZ_MAGIC 0x547A5275u
+typedef struct {
+    uint32_t magic, sum;
+    char text[64];
+} tz_keep_t;
+static tz_keep_t __uninitialized_ram(tz_keep);
+
+static uint32_t text_sum(const char *s) {
+    uint32_t h = 2166136261u;
+    while (*s) h = (h ^ (uint8_t)*s++) * 16777619u;
+    return h ^ TZ_MAGIC;
 }
 
-void hal_set_time(int sec, int min, int hour, int day, int mon, int year) {
-    int64_t t = days_from_civil(year, mon, day) * 86400 + hour * 3600 + min * 60 + sec;
-    hal_set_utc(t - (int64_t)tz_minutes * 60);
+void pico_save_time(void) {
+    const char *r = clock_rule();
+    size_t n = strlen(r);
+    tz_keep.magic = 0;
+    if (n && n < sizeof tz_keep.text) {
+        memcpy(tz_keep.text, r, n + 1);
+        tz_keep.sum = text_sum(tz_keep.text);
+        tz_keep.magic = TZ_MAGIC;
+    }
+    uint64_t t = (uint64_t)hal_utc_us();
+    watchdog_hw->scratch[0] = time_set ? TIME_MAGIC : ZONE_MAGIC;
+    watchdog_hw->scratch[1] = (uint32_t)(t >> 32);
+    watchdog_hw->scratch[2] = (uint32_t)t;
+    watchdog_hw->scratch[3] = (uint32_t)clock_minutes();
 }
 
 static void restore_time(void) {
-    if (watchdog_hw->scratch[0] == TIME_MAGIC && watchdog_caused_reboot()) {
-        /* saved by REBOOT a moment ago; a second covers the restart */
-        int64_t t = (int64_t)(((uint64_t)watchdog_hw->scratch[1] << 32) | watchdog_hw->scratch[2]);
-        tz_minutes = (int)watchdog_hw->scratch[3];
-        utc_at_boot = t + 1 - uptime_s();
+    bool warm = watchdog_caused_reboot();
+    uint32_t magic = watchdog_hw->scratch[0];
+    if (warm && (magic == TIME_MAGIC || magic == TIME_MAGIC_S)) {
+        uint64_t t = ((uint64_t)watchdog_hw->scratch[1] << 32) | watchdog_hw->scratch[2];
+        if (magic == TIME_MAGIC_S) t *= 1000000u;
+        utc_us_at_boot = (int64_t)t + 20000; /* REBOOT waits 20 ms before the reset */
         time_set = true;
     }
+    if (warm && (magic == TIME_MAGIC || magic == TIME_MAGIC_S || magic == ZONE_MAGIC))
+        clock_set_fixed((int)watchdog_hw->scratch[3]);
+    if (warm && tz_keep.magic == TZ_MAGIC && memchr(tz_keep.text, 0, sizeof tz_keep.text) &&
+        tz_keep.sum == text_sum(tz_keep.text))
+        clock_set_rule(tz_keep.text, strlen(tz_keep.text));
+    /* used once: a later reset that did not save must not bring back old values */
+    watchdog_hw->scratch[0] = 0;
+    tz_keep.magic = 0;
 }
 
 /* ---------------- serial: UART0 with ring buffers ---------------- */
@@ -108,7 +109,11 @@ bool usb_echo = true;
 
 static void uart_irq(void) {
     while (uart_is_readable(UART_ID)) {
-        uint8_t c = (uint8_t)uart_get_hw(UART_ID)->dr;
+        uint32_t dr = uart_get_hw(UART_ID)->dr;
+        /* a framing, parity or break error means noise, not a character:
+         * the PicoCalc's USB-C serial chip is unpowered without a cable */
+        if (dr & (UART_UARTDR_FE_BITS | UART_UARTDR_PE_BITS | UART_UARTDR_BE_BITS)) continue;
+        uint8_t c = (uint8_t)dr;
         uint32_t n = (rx_head + 1) % RXQ;
         if (n != rx_tail) {
             rxq[rx_head] = c;
@@ -126,6 +131,7 @@ void serial_init(void) {
     uart_init(UART_ID, 115200);
     gpio_set_function(UART_TX_PIN, GPIO_FUNC_UART);
     gpio_set_function(UART_RX_PIN, GPIO_FUNC_UART);
+    gpio_pull_up(UART_RX_PIN); /* idle (high) when nothing drives the line */
     uart_set_format(UART_ID, 8, 1, UART_PARITY_NONE);
     uart_set_fifo_enabled(UART_ID, true);
     irq_set_exclusive_handler(UART0_IRQ, uart_irq);
@@ -203,7 +209,19 @@ void hal_serial_flush(void) {
     if (stdio_usb_connected()) stdio_flush();
 }
 
+/* A terminal opening the Pico's USB serial port gets a greeting, so it
+ * does not sit there blank until a key is pressed. */
+static bool usb_was_connected;
+static void usb_greet(void) {
+    static const char msg[] = "\r\nCalcForth " CALCFORTH_VERSION " serial console: type here as on the keyboard.\r\n";
+    for (const char *p = msg; *p; p++) putchar_raw(*p);
+    stdio_flush();
+}
+
 void serial_service(void) {
+    bool usb = stdio_usb_connected();
+    if (usb && !usb_was_connected && usb_echo && serial_echo) usb_greet();
+    usb_was_connected = usb;
     while (rx_tail != rx_head) {
         uint8_t c = rxq[rx_tail];
         rx_tail = (rx_tail + 1) % RXQ;
@@ -231,7 +249,7 @@ void hal_poll(void) {
 void hal_idle(void) {}
 
 void hal_reboot(bool to_bootsel) {
-    save_time();
+    pico_save_time();
     hal_serial_flush();
     sleep_ms(20);
     if (to_bootsel) reset_usb_boot(0, 0);

@@ -34,6 +34,9 @@ the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
   PicoCalc speakers.
 - **Hardware**: battery level and charging state, screen and keyboard backlights,
   power off, raw key state, GPIO, ADC, 8 MB PSRAM, CPU temperature.
+- **Clock**: time zones with automatic daylight saving time (`S" America/New_York" TZ`,
+  or any POSIX rule), UTC and local time, and on the Pico 2 W the clock set from
+  the internet by NTP when Wi-Fi connects and every six hours after.
 - **Safety nets**: stack over/underflow checks, Ctrl-C or Brk stops a runaway
   program, and a bad memory access gives error -9 instead of a crash.
 - **Serial console**: everything is mirrored on the PicoCalc's USB-C serial port
@@ -41,8 +44,10 @@ the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
 - **Networking** (Pico 2 W): `WIFI-SETUP` joins a network and remembers it;
   TCP and UDP connections behave like files (`READ-LINE`, `WRITE-LINE` ...);
   DNS, ping, HTTP and HTTPS (`HTTP-GET`, `CURL`, `WGET`, and `INCLUDE` straight
-  from a URL), TLS with optional certificate checking, the clock set by NTP, and
-  a telnet console so you can use the PicoCalc from a computer over Wi-Fi.
+  from a URL), TLS with optional certificate checking, NTP, and a telnet
+  console so you can use the PicoCalc from a computer over Wi-Fi.
+- **Self-test**: `INCLUDE selftest.fs` exercises every word that can be checked
+  without help and reports what passed and failed.
 
 ## Installing
 
@@ -102,6 +107,8 @@ The `examples` folder has programs to copy to the SD card (for example to `/fort
 | `weather.fs` | current weather from Open-Meteo over HTTPS (Pico 2 W) |
 | `webserver.fs` | a web page served by the PicoCalc, with a form that writes on its screen (Pico 2 W) |
 | `term.fs` | a telnet terminal for bulletin boards and other computers (Pico 2 W) |
+| `selftest.fs` | checks the whole system and reports what passed and failed |
+| `hello-net.fs` | a two-line file for trying `INCLUDE` from a URL (Pico 2 W) |
 
 Load one with `INCLUDE mandel.fs`.
 
@@ -205,8 +212,13 @@ releases accordingly:
   emulator: it boots, runs the interpreter over the serial port, and its LCD output
   (captured from the emulated SPI bus) renders the console, status line and graphics
   correctly. The console screenshot above comes from that emulation.
-- The RP2350 firmware (Pico 2 and Pico 2 W) builds from the same sources but has
-  not been run: no emulator covers the RP2350.
+- The Pico 2 W firmware has been run on a PicoCalc: it boots, joins Wi-Fi, and the
+  screen and keyboard work. That first contact found three problems: no readings
+  from the keyboard controller's registers other than the key queue, PSRAM not
+  found, and stray characters at start-up. 1.2.0 fixes them following ClockworkPi's
+  reference code; the fixes pass in the emulator against models of the controller
+  and the PSRAM chip, but still need confirming on real hardware. The Pico 2
+  firmware (without Wi-Fi) has not been run.
 - The network code (Wi-Fi joining logic, TCP, UDP, DNS, ping, HTTP and HTTPS
   with certificate checking, redirects, chunked bodies, NTP, the telnet
   console, `WIFI-SETUP` and the network examples) was tested with the host-net
@@ -214,9 +226,9 @@ releases accordingly:
   local test servers. The Pico 2 W firmware builds, but its radio driver glue
   (`src/net/wifi_cyw43.c`, a thin layer over the Pico SDK's `cyw43_arch`) has not
   met a real Pico 2 W yet.
-- The keyboard, SD card, PSRAM, audio, battery and backlight drivers follow the
-  PicoCalc schematics and the keyboard controller's register map, but have not been
-  tried on a real PicoCalc yet. Reports and fixes are welcome.
+- `examples/selftest.fs` passes on the 32- and 64-bit host builds, on the
+  host-net build against the test servers, and on the RP2040 firmware in the
+  emulator. Run it on your PicoCalc and report any failures it lists.
 
 ## Licence
 

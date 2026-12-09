@@ -12,6 +12,7 @@
 #include "ff.h"
 #include "diskio.h"
 #include "picocalc.h"
+#include "clock.h"
 
 #define SD_SPI spi0
 #define SD_MISO 16
@@ -254,10 +255,9 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff) {
 }
 
 DWORD get_fattime(void) {
-    int s, m, h, d, mo, y;
-    extern void hal_get_time(int *, int *, int *, int *, int *, int *);
-    hal_get_time(&s, &m, &h, &d, &mo, &y);
-    if (y < 1980) y = 1980;
-    return ((DWORD)(y - 1980) << 25) | ((DWORD)mo << 21) | ((DWORD)d << 16) | ((DWORD)h << 11) |
-           ((DWORD)m << 5) | ((DWORD)s >> 1);
+    clock_tm_t t;
+    clock_local(&t, NULL);
+    if (t.year < 1980) t.year = 1980;
+    return ((DWORD)(t.year - 1980) << 25) | ((DWORD)t.mon << 21) | ((DWORD)t.day << 16) | ((DWORD)t.hour << 11) |
+           ((DWORD)t.min << 5) | ((DWORD)t.sec >> 1);
 }

@@ -698,6 +698,62 @@ static void w_ntp_server(void) {
     net_set_ntp_server(s);
 }
 
+static void span_text(uint64_t us, char *b, size_t n) {
+    unsigned long s = (unsigned long)(us / 1000000u);
+    if (s < 60)
+        snprintf(b, n, "%lu s", s);
+    else if (s < 3600)
+        snprintf(b, n, "%lu min", s / 60);
+    else
+        snprintf(b, n, "%lu h %lu min", s / 3600, s / 60 % 60);
+}
+
+static void w_dot_ntp(void) {
+    ntp_info_t i;
+    char line[96], t[24], a[20];
+    net_ntp_info(&i);
+    if (vm.out_col) forth_cr();
+    snprintf(line, sizeof line, "NTP server: %s", i.server);
+    puts_cr(line);
+    if (i.synced) {
+        span_text(i.ago_us, t, sizeof t);
+        ip_text(i.from, a, sizeof a);
+        snprintf(line, sizeof line, "Last sync:  %s ago from %s", t, a);
+        puts_cr(line);
+        unsigned long rtt = (unsigned long)(i.rtt_us / 1000u);
+        if (i.was_set) {
+            int64_t ms = i.moved_us / 1000;
+            unsigned long m = (unsigned long)(ms < 0 ? -ms : ms);
+            snprintf(line, sizeof line, "Clock moved %c%lu.%03lu s, round trip %lu ms", ms < 0 ? '-' : '+',
+                     m / 1000, m % 1000, rtt);
+        } else
+            snprintf(line, sizeof line, "Clock set, round trip %lu ms", rtt);
+        puts_cr(line);
+    } else
+        puts_cr("Last sync:  none since start-up");
+    if (i.busy)
+        puts_cr("Asking the server now...");
+    else {
+        if (i.last_ior < 0) {
+            snprintf(line, sizeof line, "Last try:   failed, %s", throw_message(i.last_ior));
+            puts_cr(line);
+        }
+        if (!net_up())
+            puts_cr("Next sync:  when Wi-Fi connects");
+        else if (i.next_in_us >= 0) {
+            span_text((uint64_t)i.next_in_us, t, sizeof t);
+            snprintf(line, sizeof line, "Next sync:  in %s", t);
+            puts_cr(line);
+        }
+    }
+}
+
+static void w_ntp_server_fetch(void) {
+    const char *s = net_ntp_server();
+    push((cell)s);
+    push((cell)strlen(s));
+}
+
 static void w_telnet_on(void) { check(telnet_start(23)); }
 static void w_telnet_off(void) { telnet_stop(); }
 static void w_telnet_password(void) {
@@ -746,6 +802,8 @@ const cword_t net_words[] = {
     {"TLS-CA-OFF", w_tls_ca_off, 0},
     {"NTP-SYNC", w_ntp_sync, 0},
     {"NTP-SERVER", w_ntp_server, 0},
+    {"NTP-SERVER@", w_ntp_server_fetch, 0},
+    {".NTP", w_dot_ntp, 0},
     {"TELNET-ON", w_telnet_on, 0},
     {"TELNET-OFF", w_telnet_off, 0},
     {"TELNET-PASSWORD", w_telnet_password, 0},

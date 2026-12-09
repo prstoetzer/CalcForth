@@ -77,6 +77,13 @@ PROG = b""": NET-HELLO ( -- ) .\" Hello from the network\" CR ;
 """
 
 
+try:
+    HELLO = open(os.path.join(HERE, "hello-net.fs"), "rb").read()
+except OSError:
+    HELLO = b".( hello-net.fs is missing) CR\n"
+PAGE = b"<html><head><title>Example Domain</title></head><body>A page for the self-test.</body></html>\r\n"
+
+
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -94,7 +101,11 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path
-        if p == "/hello.txt":
+        if p == "/":
+            self.send(200, PAGE, "text/html")
+        elif p == "/hello-net.fs":
+            self.send(200, HELLO)
+        elif p == "/hello.txt":
             self.send(200, b"Hello from the test server\r\nSecond line\r\n")
         elif p == "/prog.fs":
             self.send(200, PROG)

@@ -58,12 +58,43 @@ becomes the current directory and `autoexec.fs` is loaded from there,
 otherwise from the card's root. Hold any key while the PicoCalc starts to
 skip it.
 
+### Self-test
+
+`examples/selftest.fs` checks the whole system: copy it to the SD card and
+type `INCLUDE selftest.fs`. It runs every word that can be checked without
+help, from stack words to graphics (drawn and read back from the screen),
+sound, the keyboard controller, PSRAM, the clock and time zones, files and
+blocks in a temporary folder, and on the Pico 2 W the network: DNS, TCP, TLS,
+HTTP and HTTPS, UDP, NTP, `CURL`, `WGET` and `INCLUDE` from a URL. It puts back
+whatever it changes and ends with a summary such as `CalcForth self-test: 320
+passed, 0 failed, 2 skipped`, followed by the lines that failed. If you press Y
+within 10 seconds of starting it, it also asks whether the drawing and the sound
+looked and sounded right, and asks you to press some keys. A few words are
+not run because they would restart or switch off the PicoCalc, or change the
+saved Wi-Fi settings; the summary lists them.
+
 ### Serial console
 
-All output is mirrored to UART0 (the PicoCalc's USB-C port, 115200 8N1) and to
-the Pico's own USB port (a USB serial device). Input from either is treated like
-typing on the keyboard, including ANSI arrow and function keys, so a terminal
-program on a computer gives full line editing.
+All output is mirrored to UART0 (the PicoCalc's USB-C port, through its CH340
+USB serial chip, 115200 8N1) and to the Pico's own USB port (a USB serial
+device). Input from either is treated like typing on the keyboard, including
+ANSI arrow and function keys and UTF-8 for accented letters, so a terminal
+program on a computer gives full line editing, and the screen editor works too.
+A terminal that opens the Pico's USB port is greeted with a line naming
+CalcForth; press Enter for the `ok` prompt.
+
+To connect, plug a USB cable into either port and open the serial device at
+115200 baud:
+
+- **macOS**: `screen /dev/cu.usbserial-* 115200` for the USB-C port (or
+  `/dev/cu.wchusbserial*` with WCH's driver), `screen /dev/cu.usbmodem* 115200`
+  for the Pico's port. Leave `screen` with Ctrl-A then K.
+- **Linux**: `screen /dev/ttyUSB0 115200` (USB-C) or `/dev/ttyACM0` (the Pico's
+  port); `tio` and `picocom` work as well.
+- **Windows**: PuTTY or Windows Terminal on the COM port that appears.
+
+Characters that cannot come from a terminal, such as a lone byte of line noise
+from the USB-C chip while it has no cable, are ignored.
 
 | Word | Stack | Meaning |
 |---|---|---|
@@ -213,7 +244,7 @@ S" T140 O4 L4 EEFG GFED CCDE E.D8D2" PLAY
 | `KBD-BACKLIGHT` | ( 0-255 -- ) | keyboard light |
 | `KBD-BACKLIGHT@` | ( -- n ) | |
 | `POWER-OFF` | ( -- ) | switch the PicoCalc off (needs keyboard BIOS 1.4 or later) |
-| `BIOS-VERSION` | ( -- n ) | keyboard controller firmware version |
+| `BIOS-VERSION` | ( -- n ) | keyboard controller firmware ("BIOS") version: 16 for 1.6, 17 for 1.7; 0 for versions before 1.6, which do not report it; -1 without the controller |
 | `KEYBOARD?` `SD?` | ( -- flag ) | is the keyboard controller / an SD card present? |
 | `CPU-TEMP` | ( -- n ) | chip temperature in tenths of a degree C |
 | `CPU-MHZ` | ( -- n ) | system clock |
@@ -316,11 +347,14 @@ font leaves room for; F1 shows them all.
 
 **PSRAM**: the PicoCalc's 8 MB PSRAM chip is not in the processor's address
 space; these words copy data in and out. PSRAM addresses run from 0 to
-`PSRAM-SIZE` - 1.
+`PSRAM-SIZE` - 1. The chip is driven at about 20 MHz, and at start-up
+CalcForth reads its ID and measures how late its answers arrive on this board,
+so reads line up whatever the board's timing.
 
 | Word | Stack | Meaning |
 |---|---|---|
 | `PSRAM-SIZE` | ( -- u ) | bytes of PSRAM, 0 if none was found |
+| `.PSRAM` | ( -- ) | what start-up found: size, chip ID, SPI clock and read delay, or why there is none |
 | `PSRAM@` `PSRAM!` | ( paddr -- x ) ( x paddr -- ) | cell |
 | `PSRAMC@` `PSRAMC!` | ( paddr -- char ) ( char paddr -- ) | byte |
 | `>PSRAM` | ( addr paddr u -- ) | copy u bytes to PSRAM |
@@ -339,14 +373,39 @@ space; these words copy data in and out. PSRAM addresses run from 0 to
 | `TICKS` | ( -- u ) | milliseconds since start-up |
 | `UTIME` | ( -- ud ) | microseconds since start-up |
 | `TIME-IT` | ( i*x xt -- j*x ) | run xt and print how long it took |
-| `TIMEZONE` | ( minutes -- ) | local time's offset from UTC, e.g. `-300 TIMEZONE` for US Eastern standard time |
-| `TIMEZONE@` | ( -- minutes ) | the offset in use |
+| `TZ` | ( c-addr u -- ) | time zone with daylight saving time: a zone name such as `S" America/New_York" TZ`, or a POSIX rule such as `S" EST5EDT,M3.2.0,M11.1.0" TZ` |
+| `TZ@` | ( -- c-addr u ) | the zone set by `TZ`, or an empty string |
+| `TIMEZONE` | ( minutes -- ) | a fixed offset from UTC instead, e.g. `-300 TIMEZONE` |
+| `TIMEZONE@` | ( -- minutes ) | the offset in use now, daylight saving included |
+| `UTC-TIME&DATE` | ( -- sec min hour day month year ) | the time in UTC |
+| `.UTC` | ( -- ) | print the date and time in UTC |
+| `CLOCK-SET?` | ( -- flag ) | has the clock been set since power-up (by NTP, `SET-TIME`, or before a `REBOOT`)? |
 
-The PicoCalc has no battery-backed clock: the time is kept across `REBOOT`
-but must be set again after power-up. The Pico 2 W firmware sets it from the
-internet each time Wi-Fi connects (NTP, section 12), so `autoexec.fs` only
-needs the time zone. Daylight saving time is not applied automatically:
-change `TIMEZONE` when the clocks change.
+The clock runs in UTC; `TIME&DATE`, `SET-TIME`, `.TIME`, the status line and
+file dates use local time. With `TZ`, local time moves to and from daylight
+saving time by itself, and `.TIME` adds the zone's abbreviation
+(`2026-12-09 14:52:07 EST`). `TZ` knows these names: America/New_York,
+America/Chicago, America/Denver, America/Phoenix, America/Los_Angeles,
+America/Anchorage, Pacific/Honolulu (and US/Eastern, US/Central,
+US/Mountain, US/Arizona, US/Pacific, US/Alaska, US/Hawaii), America/Toronto,
+America/Vancouver, America/Halifax, America/St_Johns, America/Puerto_Rico,
+America/Mexico_City, America/Sao_Paulo, America/Argentina/Buenos_Aires,
+Europe/London, Dublin, Lisbon, Paris, Berlin, Madrid, Rome, Amsterdam,
+Brussels, Vienna, Zurich, Stockholm, Oslo, Copenhagen, Warsaw, Prague,
+Budapest, Athens, Helsinki, Kyiv, Bucharest, Moscow and Istanbul,
+Africa/Lagos, Johannesburg and Nairobi, Asia/Dubai, Kolkata, Shanghai,
+Hong_Kong, Singapore, Tokyo and Seoul, Australia/Perth, Darwin, Adelaide,
+Brisbane, Sydney and Melbourne, Pacific/Auckland, and UTC. Anywhere else,
+give the POSIX rule, which is the last line of the zone's file in a computer's
+`/usr/share/zoneinfo`: `std offset dst [offset],start[/time],end[/time]`,
+offsets in hours west of UTC, and `Mm.w.d` meaning day d (0 = Sunday) of week
+w (5 = last) of month m, at 02:00 unless `/time` says otherwise.
+
+The PicoCalc has no battery-backed clock: the time and zone are kept across
+`REBOOT` but must be set again after power-up. The Pico 2 W firmware sets the
+clock from the internet each time Wi-Fi connects (NTP, section 12), so
+`autoexec.fs` only needs the time zone, for example
+`S" America/New_York" TZ`.
 
 ## 10. Random numbers
 
@@ -528,12 +587,18 @@ checking.
 ### Time from the network
 
 Each time Wi-Fi connects, CalcForth asks `pool.ntp.org` for the time and sets
-the clock; `TIMEZONE` (section 9) turns it into local time.
+the clock, then asks again every six hours to correct the drift of the
+Pico's crystal. If an attempt fails it tries again after a minute, then two,
+four and so on, up to an hour apart. The answer's timestamps and the round
+trip set the clock to within a few milliseconds of the server, and `TZ` or
+`TIMEZONE` (section 9) turn it into local time.
 
 | Word | Stack | Meaning |
 |---|---|---|
 | `NTP-SYNC` | ( -- ior ) | set the clock now |
-| `NTP-SERVER` | ( c-addr u -- ) | use another time server |
+| `NTP-SERVER` | ( c-addr u -- ) | use another time server (a name or a dotted address) |
+| `NTP-SERVER@` | ( -- c-addr u ) | the time server in use |
+| `.NTP` | ( -- ) | the server, when the clock was last set and by how much it moved, the round trip, and when the next check is due |
 
 ### Remote console
 

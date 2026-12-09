@@ -111,6 +111,19 @@ int  net_ntp_sync(bool wait);           /* start (and optionally wait for) an NT
 void net_set_ntp_server(const char *name);
 const char *net_ntp_server(void);
 int  net_ntp_state(void);               /* 0 idle, 1 busy, 2 done, <0 failed */
+typedef struct {
+    const char *server;
+    bool busy;           /* a query is under way */
+    int last_ior;        /* 1 never tried, 0 good, <0 why the last attempt failed */
+    bool synced;         /* has an answer set the clock since start-up? */
+    uint64_t ago_us;     /* since that answer */
+    uint32_t from;       /* the server that gave it (host byte order) */
+    int64_t moved_us;    /* how far it moved the clock */
+    bool was_set;        /* had the clock been set before it? */
+    uint32_t rtt_us;     /* round trip */
+    int64_t next_in_us;  /* until the next automatic sync, -1 if none is planned */
+} ntp_info_t;
+void net_ntp_info(ntp_info_t *i);
 
 /* remote console (net_telnet.c) */
 int  telnet_start(int port);

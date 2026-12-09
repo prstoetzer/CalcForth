@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "forth.h"
 #include "hal.h"
+#include "clock.h"
 #include "console.h"
 #include "lcd.h"
 #include "gfx.h"
@@ -199,6 +200,13 @@ static void need_psram(uint32_t addr, uint32_t n) {
     if (addr >= sz || n > sz - addr) forth_throw(ERR_BAD_ADDR);
 }
 static void w_psram_size(void) { push((cell)hal_psram_size()); }
+static void w_dot_psram(void) {
+    char b[128];
+    hal_psram_describe(b, sizeof b);
+    if (vm.out_col) forth_cr();
+    forth_puts(b);
+    forth_cr();
+}
 static void w_psram_fetch(void) {
     uint32_t a = (uint32_t)pop();
     cell v = 0;
@@ -290,12 +298,28 @@ static void w_dot_free(void) {
     forth_cr();
 }
 
-static void w_dot_time(void) {
-    int s, m, h, d, mo, y;
-    char buf[32];
-    hal_get_time(&s, &m, &h, &d, &mo, &y);
-    snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d:%02d ", y, mo, d, h, m, s);
+static void print_tm(const clock_tm_t *tm, const char *zone) {
+    char buf[48];
+    snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d:%02d ", tm->year, tm->mon, tm->day, tm->hour, tm->min,
+             tm->sec);
     forth_puts(buf);
+    if (zone && *zone) {
+        forth_puts(zone);
+        forth_space();
+    }
+}
+
+static void w_dot_time(void) {
+    clock_tm_t tm;
+    const char *zone;
+    clock_local(&tm, &zone);
+    print_tm(&tm, zone);
+}
+
+static void w_dot_utc(void) {
+    clock_tm_t tm;
+    clock_utc_tm(&tm);
+    print_tm(&tm, "UTC");
 }
 
 /* ---------------- status bar ---------------- */
@@ -333,9 +357,11 @@ void sys_status_update(void) {
         left[50] = 0;
     }
     int r = 0;
-    int s, m, h, dd, mo, y;
-    hal_get_time(&s, &m, &h, &dd, &mo, &y);
-    if (y >= 2024) r += snprintf(right + r, sizeof right - r, "%02d:%02d ", h, m);
+    if (hal_time_valid()) {
+        clock_tm_t tm;
+        clock_local(&tm, NULL);
+        r += snprintf(right + r, sizeof right - r, "%02d:%02d ", tm.hour, tm.min);
+    }
 #ifdef CALCFORTH_NET
     extern const char *net_status_text(void);
     const char *ns = net_status_text();
@@ -441,6 +467,7 @@ const cword_t sys_words[] = {
     {"ADC@", w_adc_fetch, 0},
     {"LED", w_led, 0},
     {"PSRAM-SIZE", w_psram_size, 0},
+    {".PSRAM", w_dot_psram, 0},
     {"PSRAM@", w_psram_fetch, 0},
     {"PSRAM!", w_psram_store, 0},
     {"PSRAMC@", w_psram_cfetch, 0},
@@ -456,6 +483,7 @@ const cword_t sys_words[] = {
     {".VERSION", w_dot_version, 0},
     {".FREE", w_dot_free, 0},
     {".TIME", w_dot_time, 0},
+    {".UTC", w_dot_utc, 0},
     {"BLACK", c_black, 0},
     {"WHITE", c_white, 0},
     {"RED", c_red, 0},

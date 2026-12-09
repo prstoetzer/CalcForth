@@ -94,6 +94,8 @@ static int esc_state;
 static int esc_par[4], esc_np;
 static uint64_t esc_time;
 static bool last_cr;
+static int utf_need;      /* UTF-8 continuation bytes still to come */
+static unsigned utf_code; /* the character they build */
 
 static void esc_finish_csi(int final) {
     int p0 = esc_np > 0 ? esc_par[0] : 0;
@@ -147,6 +149,32 @@ void io_serial_rx(int b) {
     b &= 0xFF;
     switch (esc_state) {
     case 0:
+        /* Terminals send UTF-8: characters U+00A0-U+00FF become the console's
+         * Latin-1 characters.  Bytes that cannot be UTF-8 (0xC0, 0xC1, 0xF5-0xFF,
+         * stray continuation bytes) and NULs are line noise, such as a floating
+         * serial input picks up, and are dropped. */
+        if (utf_need) {
+            if ((b & 0xC0) == 0x80) {
+                utf_code = utf_code << 6 | (unsigned)(b & 0x3F);
+                if (--utf_need == 0 && utf_code >= 0xA0 && utf_code <= 0xFF) io_key_push((int)utf_code);
+                return;
+            }
+            utf_need = 0; /* a broken sequence: drop it and take this byte afresh */
+        }
+        if (b >= 0x80) {
+            if (b >= 0xC2 && b <= 0xDF) {
+                utf_need = 1;
+                utf_code = b & 0x1F;
+            } else if (b >= 0xE0 && b <= 0xEF) {
+                utf_need = 2;
+                utf_code = b & 0x0F;
+            } else if (b >= 0xF0 && b <= 0xF4) {
+                utf_need = 3;
+                utf_code = b & 0x07;
+            }
+            return;
+        }
+        if (b == 0) return;
         if (b == 27) {
             esc_state = 1;
             esc_time = hal_us();

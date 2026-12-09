@@ -8,6 +8,7 @@
 #include "forth.h"
 #include "hal.h"
 #include "console.h"
+#include "clock.h"
 
 static void emit_str(const char *s) { forth_type(s, (cell)strlen(s)); }
 
@@ -59,27 +60,54 @@ static void w_ekey_to_fkey(void) {
     push(FLAG(base >= 0x80 || (x & KMOD_ALT)));
 }
 
+static void push_tm(const clock_tm_t *tm) {
+    push(tm->sec);
+    push(tm->min);
+    push(tm->hour);
+    push(tm->day);
+    push(tm->mon);
+    push(tm->year);
+}
+
 static void w_time_and_date(void) {
-    int s, m, h, d, mo, y;
-    hal_get_time(&s, &m, &h, &d, &mo, &y);
-    push(s);
-    push(m);
-    push(h);
-    push(d);
-    push(mo);
-    push(y);
+    clock_tm_t tm;
+    clock_local(&tm, NULL);
+    push_tm(&tm);
+}
+
+static void w_utc_time_and_date(void) {
+    clock_tm_t tm;
+    clock_utc_tm(&tm);
+    push_tm(&tm);
 }
 
 static void w_timezone(void) {
     cell m = pop();
     if (m < -14 * 60 || m > 14 * 60) forth_throw(ERR_RANGE);
-    hal_set_timezone((int)m);
+    clock_set_fixed((int)m);
 }
-static void w_timezone_fetch(void) { push(hal_timezone()); }
+static void w_timezone_fetch(void) { push(clock_minutes()); }
+
+/* TZ ( c-addr u -- )  a POSIX rule such as EST5EDT,M3.2.0,M11.1.0, or a zone name */
+static void w_tz(void) {
+    cell u = pop();
+    const char *s = (const char *)pop();
+    if (u < 0 || clock_set_rule(s, (size_t)u))
+        forth_throw_msg(ERR_ARG_TYPE, "unknown time zone (try a rule such as EST5EDT,M3.2.0,M11.1.0)");
+}
+static void w_tz_fetch(void) {
+    const char *r = clock_rule();
+    push((cell)r);
+    push((cell)strlen(r));
+}
+
+static void w_clock_set_q(void) { push(FLAG(hal_time_valid())); }
 
 static void w_set_time(void) {
     cell y = pop(), mo = pop(), d = pop(), h = pop(), m = pop(), s = pop();
-    hal_set_time((int)s, (int)m, (int)h, (int)d, (int)mo, (int)y);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59)
+        forth_throw(ERR_RANGE);
+    clock_set_local((int)s, (int)m, (int)h, (int)d, (int)mo, (int)y);
 }
 
 /* ---------------- structures ---------------- */
@@ -179,6 +207,10 @@ const cword_t facility_words[] = {
     {"SET-TIME", w_set_time, 0},
     {"TIMEZONE", w_timezone, 0},
     {"TIMEZONE@", w_timezone_fetch, 0},
+    {"TZ", w_tz, 0},
+    {"TZ@", w_tz_fetch, 0},
+    {"UTC-TIME&DATE", w_utc_time_and_date, 0},
+    {"CLOCK-SET?", w_clock_set_q, 0},
     {"BEGIN-STRUCTURE", w_begin_structure, 0},
     {"END-STRUCTURE", w_end_structure, 0},
     {"+FIELD", w_plus_field, 0},

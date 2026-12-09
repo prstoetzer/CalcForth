@@ -65,6 +65,7 @@ void hal_led(int on);
 
 /* ---- PSRAM ---- */
 uint32_t hal_psram_size(void);
+void hal_psram_describe(char *buf, size_t n); /* one line for .PSRAM */
 void hal_psram_read(uint32_t addr, void *dst, uint32_t n);
 void hal_psram_write(uint32_t addr, const void *src, uint32_t n);
 
@@ -109,14 +110,12 @@ void fs_closedir(void *d);
 int  fs_mount(bool mount);
 const char *fs_label(void);
 
-/* ---- time of day ---- */
-void hal_get_time(int *sec, int *min, int *hour, int *day, int *mon, int *year);
-void hal_set_time(int sec, int min, int hour, int day, int mon, int year);
-int64_t hal_utc_now(void);              /* unix time, seconds */
-void hal_set_utc(int64_t t);
+/* ---- time of day (local time and time zones are in clock.c) ---- */
+int64_t hal_utc_us(void);               /* unix time, microseconds */
+void hal_set_utc_us(int64_t us);        /* set the clock */
 bool hal_time_valid(void);              /* has the clock been set? */
-int  hal_timezone(void);                /* minutes east of UTC */
-void hal_set_timezone(int minutes);
+int  hal_tz_default(int64_t utc);       /* offset before TIMEZONE or TZ, seconds east of UTC */
+void hal_tz_changed(void);              /* TIMEZONE or TZ changed: keep it across REBOOT */
 
 /* ---- files (words_file.c) ---- */
 void hal_file_close_fid(cell fid);

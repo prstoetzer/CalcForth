@@ -625,32 +625,97 @@ int net_ping(uint32_t ip, uint32_t timeout_ms, uint32_t *us) {
 }
 
 /* ---------------- NTP ---------------- */
+/* The clock is set from NTP each time the network comes up and every six
+ * hours after that; a failed attempt is tried again after one, two,
+ * four ... minutes, at most an hour apart.  The server's receive and
+ * transmit times and the round trip put the clock within a few
+ * milliseconds of the server's. */
+#define NTP_EVERY_US (6ull * 3600u * 1000000u)
+#define NTP_RETRY_FIRST_US (60ull * 1000000u)
+#define NTP_RETRY_MAX_US (3600ull * 1000000u)
 
 static char ntp_server[64] = "pool.ntp.org";
 static struct udp_pcb *ntp_pcb;
 static int ntp_st; /* 0 idle, 1 looking up, 2 waiting for the answer, 3 done, <0 ior */
 static ip_addr_t ntp_addr;
 static int ntp_tries;
-static uint64_t ntp_due;
+static uint64_t ntp_due; /* when the step in progress gives up */
 static uint32_t ntp_token;
+static uint64_t ntp_t1;   /* hal_us() as the request left; also its cookie */
+static uint64_t ntp_next; /* hal_us() of the next automatic sync, 0 if none is planned */
+static uint64_t ntp_retry = NTP_RETRY_FIRST_US;
+/* what the last attempts did, for .NTP */
+static int ntp_last_ior = 1; /* 1 never tried, 0 good, <0 why it failed */
+static uint64_t ntp_last_ok; /* hal_us() of the last good answer, 0 none */
+static int64_t ntp_moved_us; /* how far that answer moved the clock */
+static bool ntp_was_set;     /* had the clock been set before it? */
+static uint32_t ntp_rtt_us;
+static ip_addr_t ntp_from;
 
 void net_set_ntp_server(const char *name) { snprintf(ntp_server, sizeof ntp_server, "%s", name); }
 const char *net_ntp_server(void) { return ntp_server; }
 int net_ntp_state(void) { return ntp_st == 3 ? 2 : ntp_st > 0 ? 1 : ntp_st; }
 
+void net_ntp_info(ntp_info_t *i) {
+    uint64_t now = hal_us();
+    i->server = ntp_server;
+    i->busy = ntp_st == 1 || ntp_st == 2;
+    i->last_ior = ntp_last_ior;
+    i->ago_us = ntp_last_ok ? now - ntp_last_ok : 0;
+    i->synced = ntp_last_ok != 0;
+    i->from = ntp_last_ok ? ip_u32(&ntp_from) : 0;
+    i->moved_us = ntp_moved_us;
+    i->was_set = ntp_was_set;
+    i->rtt_us = ntp_rtt_us;
+    i->next_in_us = ntp_next ? (ntp_next > now ? (int64_t)(ntp_next - now) : 0) : -1;
+}
+
 static uint32_t be32(const uint8_t *b) {
     return (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3];
+}
+
+static void put_be32(uint8_t *b, uint32_t v) {
+    b[0] = (uint8_t)(v >> 24);
+    b[1] = (uint8_t)(v >> 16);
+    b[2] = (uint8_t)(v >> 8);
+    b[3] = (uint8_t)v;
+}
+
+/* NTP timestamp (seconds since 1900, 32.32 fixed point) to unix microseconds */
+static int64_t ntp_us(const uint8_t *b) {
+    uint32_t s = be32(b), f = be32(b + 4);
+    int64_t t = (int64_t)s - 2208988800LL;
+    if (s < 0x80000000u) t += 4294967296LL; /* NTP era 1, from 2036 */
+    return t * 1000000 + (int64_t)(((uint64_t)f * 1000000u) >> 32);
+}
+
+static void ntp_finish(int ior) {
+    uint64_t now = hal_us();
+    ntp_st = ior ? ior : 3;
+    ntp_last_ior = ior;
+    if (ior == 0) {
+        ntp_last_ok = now;
+        ntp_next = now + NTP_EVERY_US;
+        ntp_retry = NTP_RETRY_FIRST_US;
+    } else {
+        ntp_next = now + ntp_retry;
+        ntp_retry = ntp_retry * 2 > NTP_RETRY_MAX_US ? NTP_RETRY_MAX_US : ntp_retry * 2;
+    }
 }
 
 static void ntp_send(void) {
     struct pbuf *p = pbuf_alloc(PBUF_TRANSPORT, 48, PBUF_RAM);
     if (!p) {
-        ntp_st = ERR_NET_NOMEM;
+        ntp_finish(ERR_NET_NOMEM);
         return;
     }
     uint8_t *b = (uint8_t *)p->payload;
     memset(b, 0, 48);
     b[0] = 0x23; /* version 4, client */
+    /* the transmit time field is only a cookie: the server echoes it back */
+    ntp_t1 = hal_us();
+    put_be32(b + 40, (uint32_t)(ntp_t1 >> 32) ^ 0x80000000u);
+    put_be32(b + 44, (uint32_t)ntp_t1);
     udp_sendto(ntp_pcb, p, &ntp_addr, 123);
     pbuf_free(p);
     ntp_st = 2;
@@ -660,7 +725,7 @@ static void ntp_send(void) {
 static void ntp_dns_cb(const char *name, const ip_addr_t *ip, void *arg) {
     if ((uint32_t)(uintptr_t)arg != ntp_token || ntp_st != 1) return;
     if (!ip) {
-        ntp_st = ERR_NET_HOST;
+        ntp_finish(ERR_NET_HOST);
         return;
     }
     ntp_addr = *ip;
@@ -668,15 +733,27 @@ static void ntp_dns_cb(const char *name, const ip_addr_t *ip, void *arg) {
 }
 
 static void ntp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port) {
+    uint64_t t4 = hal_us();
     uint8_t b[48];
-    if (ntp_st == 2 && port == 123 && p->tot_len >= 48 && pbuf_copy_partial(p, b, 48, 0) == 48) {
-        uint32_t secs = be32(b + 40);
-        if ((b[0] & 7) == 4 && b[1] != 0 && secs) {
-            int64_t t = (int64_t)secs - 2208988800LL;
-            if (secs < 0x80000000u) t += 4294967296LL; /* NTP era 1, after 2036 */
-            if (be32(b + 44) >= 0x80000000u) t++;      /* round the fraction */
-            hal_set_utc(t);
-            ntp_st = 3;
+    if (ntp_st == 2 && port == 123 && p->tot_len >= 48 && pbuf_copy_partial(p, b, 48, 0) == 48 &&
+        be32(b + 24) == ((uint32_t)(ntp_t1 >> 32) ^ 0x80000000u) && be32(b + 28) == (uint32_t)ntp_t1) {
+        int leap = b[0] >> 6, mode = b[0] & 7, stratum = b[1];
+        if (mode == 4 && stratum == 0) {
+            ntp_finish(ERR_NET_REFUSED); /* "kiss of death": the server asks us to go away */
+        } else if (mode == 4 && leap != 3 && stratum < 16 && be32(b + 40)) {
+            int64_t t2 = ntp_us(b + 32), t3 = ntp_us(b + 40);
+            int64_t rtt = (int64_t)(t4 - ntp_t1) - (t3 - t2);
+            if (rtt < 0) rtt = 0;
+            int64_t now = t3 + rtt / 2 + (int64_t)(hal_us() - t4);
+            ntp_was_set = hal_time_valid();
+            ntp_moved_us = now - hal_utc_us();
+            hal_set_utc_us(now);
+            ntp_rtt_us = (uint32_t)rtt;
+            ntp_from = *addr;
+            ntp_finish(0);
+            extern void sys_status_update(void);
+            extern bool io_idle(void);
+            if (io_idle()) sys_status_update(); /* show the clock */
         }
     }
     pbuf_free(p);
@@ -686,12 +763,16 @@ int net_ntp_sync(bool wait) {
     if (!net_up()) return ERR_NET_DOWN;
     if (!ntp_pcb) {
         ntp_pcb = udp_new_ip_type(IPADDR_TYPE_V4);
-        if (!ntp_pcb) return ERR_NET_NOMEM;
+        if (!ntp_pcb) {
+            ntp_finish(ERR_NET_NOMEM); /* and try again later */
+            return ERR_NET_NOMEM;
+        }
         udp_bind(ntp_pcb, IP_ANY_TYPE, 0);
         udp_recv(ntp_pcb, ntp_recv_cb, NULL);
     }
     ntp_tries = 0;
     ntp_token++;
+    ntp_next = 0; /* planned again when this attempt ends */
     ip_addr_t a;
     if (ipaddr_aton(ntp_server, &a)) {
         ntp_addr = a;
@@ -704,7 +785,7 @@ int net_ntp_sync(bool wait) {
             ntp_addr = a;
             ntp_send();
         } else if (e != ERR_INPROGRESS)
-            ntp_st = ERR_NET_HOST;
+            ntp_finish(ERR_NET_HOST);
     }
     if (!wait) return 0;
     while (ntp_st == 1 || ntp_st == 2) {
@@ -715,12 +796,16 @@ int net_ntp_sync(bool wait) {
 }
 
 static void ntp_tick(void) {
-    if ((ntp_st == 1 || ntp_st == 2) && hal_us() > ntp_due) {
-        if (ntp_st == 2 && ++ntp_tries < 3)
-            ntp_send();
-        else
-            ntp_st = ERR_NET_TIMEOUT;
-    }
+    uint64_t now = hal_us();
+    if (ntp_st == 1 || ntp_st == 2) {
+        if (now > ntp_due) {
+            if (ntp_st == 2 && ++ntp_tries < 3)
+                ntp_send();
+            else
+                ntp_finish(ERR_NET_TIMEOUT);
+        }
+    } else if (ntp_next && now >= ntp_next && net_up())
+        net_ntp_sync(false);
 }
 
 /* ---------------- Wi-Fi joining ---------------- */

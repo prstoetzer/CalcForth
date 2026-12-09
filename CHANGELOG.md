@@ -1,5 +1,57 @@
 # Changes
 
+## 1.2.0
+
+New:
+
+- Time zones with daylight saving time: `S" America/New_York" TZ`, or any
+  POSIX rule such as `S" EST5EDT,M3.2.0,M11.1.0" TZ`. About 60 common zone
+  names are built in. `.TIME` shows the zone's abbreviation, and `TZ@`,
+  `UTC-TIME&DATE`, `.UTC` and `CLOCK-SET?` are new. The zone is kept across
+  `REBOOT`. `TIMEZONE` still sets a fixed offset.
+- NTP (Pico 2 W) now sets the clock to within a few milliseconds, using the
+  server's timestamps and the round trip; it checks again every six hours,
+  and after a failure tries again in one, two, four ... minutes. `.NTP`
+  reports the last sync, how far it moved the clock and when the next is due;
+  `NTP-SERVER@` returns the server in use.
+- `examples/selftest.fs` exercises every word that can be checked without
+  help, from the stack to the network, puts back what it changes, and reports
+  what passed and failed.
+- `.PSRAM` says what start-up found: size, chip ID, SPI clock and read delay,
+  or why there is no PSRAM.
+- A terminal opening the Pico's USB serial port is greeted, so the console no
+  longer looks dead until a key is pressed. Serial input understands UTF-8.
+
+Fixed, after the first reports from a real PicoCalc with a Pico 2 W:
+
+- PSRAM was not found. The driver clocked the chip at about 62 MHz through a
+  fractional divider, which jitters on the RP2350, and read each bit at a fixed
+  point. It now runs at about 20 MHz from a whole divider, measures at
+  start-up how late the chip's answers arrive (from its ID, or failing that a
+  write and read back), lines reads up accordingly, checks itself with a data
+  test, and keeps every transfer within the chip's 8 us refresh limit.
+- The keyboard controller's registers (battery, backlights, `BIOS-VERSION`,
+  power-off) gave no readings. ClockworkPi's own code waits 16 ms between
+  asking for a register and reading the answer; CalcForth read back at once.
+  It now asks, waits and reads, checks that the answer belongs to the
+  question and asks again if not, and waits longer before giving up.
+- `BIOS-VERSION` returns 16 for BIOS 1.6, 17 for 1.7, and 0 for versions before
+  1.6, which do not report a version.
+- Stray characters could appear at start-up and while Wi-Fi joined: noise on
+  the USB-C serial line (whose USB chip is unpowered without a cable), or a
+  garbled reply from the keyboard controller, was taken as typing. The serial
+  input now has a pull-up and ignores bytes with framing errors and bytes that
+  are not UTF-8, and keyboard events are only accepted with a valid state and
+  a key code the keyboard can send.
+- "Keyboard controller not responding" no longer appears at start-up when the
+  controller is merely slow to answer: CalcForth keeps asking for up to two
+  seconds, and still picks the controller up if it answers later.
+- A restart in the middle of a keyboard read (`REBOOT`, `BOOTSEL`, a crash)
+  could leave the controller holding the I2C bus; CalcForth now frees it.
+- After a crash restart, the clock no longer goes back to the time it was
+  last set: it is saved just before the restart.
+- `SET-TIME` rejects impossible times (error -11).
+
 ## 1.1.1
 
 - A return stack left unbalanced (`>R` without `R>`, an `R> DROP` too many,

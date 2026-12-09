@@ -28,7 +28,7 @@ bool host_lcd_echo;          /* mirror the LCD console as text?  no: stdout is t
 static struct termios saved_tio;
 static bool tio_saved;
 static uint64_t t0;
-static time_t time_offset;
+static int64_t time_offset_us; /* SET-TIME and NTP-SYNC move the clock away from the computer's */
 
 uint64_t hal_us(void) {
     struct timespec ts;
@@ -420,7 +420,18 @@ int hal_adc_read(int ch) { return ch * 100; }
 void hal_led(int on) { (void)on; }
 
 static uint8_t *psram;
-uint32_t hal_psram_size(void) { return 8u << 20; }
+/* CALCFORTH_NO_PSRAM=1 in the environment runs the host as a board without PSRAM */
+uint32_t hal_psram_size(void) {
+    static int none = -1;
+    if (none < 0) none = getenv("CALCFORTH_NO_PSRAM") != NULL;
+    return none ? 0 : 8u << 20;
+}
+void hal_psram_describe(char *buf, size_t n) {
+    if (hal_psram_size())
+        snprintf(buf, n, "PSRAM 8 MB (simulated in the computer's memory)");
+    else
+        snprintf(buf, n, "No PSRAM (CALCFORTH_NO_PSRAM is set)");
+}
 static void psram_alloc(void) {
     if (!psram) psram = calloc(8u << 20, 1);
 }
@@ -435,55 +446,22 @@ void hal_psram_write(uint32_t a, const void *s, uint32_t n) {
 
 /* ---------------- time ---------------- */
 /* The host follows the computer's clock and time zone until SET-TIME,
- * TIMEZONE or NTP-SYNC say otherwise. */
-static bool tz_set;
-static int tz_minutes;
-
-int64_t hal_utc_now(void) { return (int64_t)time(NULL) + time_offset; }
+ * TIMEZONE, TZ or NTP-SYNC say otherwise. */
+static int64_t real_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+int64_t hal_utc_us(void) { return real_us() + time_offset_us; }
+void hal_set_utc_us(int64_t us) { time_offset_us = us - real_us(); }
 bool hal_time_valid(void) { return true; }
-int hal_timezone(void) {
-    if (tz_set) return tz_minutes;
-    time_t now = time(NULL);
+int hal_tz_default(int64_t utc) {
+    time_t t = (time_t)utc;
     struct tm lt;
-    localtime_r(&now, &lt);
-    return (int)(lt.tm_gmtoff / 60);
+    localtime_r(&t, &lt);
+    return (int)lt.tm_gmtoff;
 }
-void hal_set_timezone(int minutes) {
-    tz_minutes = minutes;
-    tz_set = true;
-}
-void hal_set_utc(int64_t t) { time_offset = (time_t)(t - (int64_t)time(NULL)); }
-
-void hal_get_time(int *sec, int *min, int *hour, int *day, int *mon, int *year) {
-    time_t t = (time_t)hal_utc_now();
-    struct tm tm;
-    if (tz_set) {
-        t += (time_t)tz_minutes * 60;
-        gmtime_r(&t, &tm);
-    } else
-        localtime_r(&t, &tm);
-    *sec = tm.tm_sec;
-    *min = tm.tm_min;
-    *hour = tm.tm_hour;
-    *day = tm.tm_mday;
-    *mon = tm.tm_mon + 1;
-    *year = tm.tm_year + 1900;
-}
-
-void hal_set_time(int sec, int min, int hour, int day, int mon, int year) {
-    struct tm tm = {0};
-    tm.tm_sec = sec;
-    tm.tm_min = min;
-    tm.tm_hour = hour;
-    tm.tm_mday = day;
-    tm.tm_mon = mon - 1;
-    tm.tm_year = year - 1900;
-    tm.tm_isdst = -1;
-    if (tz_set)
-        hal_set_utc((int64_t)timegm(&tm) - (int64_t)tz_minutes * 60);
-    else
-        time_offset = mktime(&tm) - time(NULL);
-}
+void hal_tz_changed(void) {}
 
 /* ---------------- POSIX file system ---------------- */
 typedef struct {

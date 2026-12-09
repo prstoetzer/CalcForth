@@ -9,9 +9,10 @@
 \ 80 BACKLIGHT      \ screen brightness 0-255
 \ 0 KBD-BACKLIGHT   \ keyboard light off
 
-\ Pico 2 W: WIFI-SETUP has already saved your network, and the clock is
-\ set from the internet when it connects; tell it your time zone:
-\ -300 TIMEZONE      \ minutes from UTC: US Eastern standard time
+\ Your time zone, with daylight saving time (on the Pico 2 W the clock is
+\ set from the internet when Wi-Fi connects; WIFI-SETUP saves your network):
+\ S" America/New_York" TZ          \ or a rule: S" EST5EDT,M3.2.0,M11.1.0" TZ
+\ -300 TIMEZONE                     \ or a fixed offset in minutes from UTC
 \ 5000 WIFI-WAIT DROP  TELNET-ON   \ use the PicoCalc from a computer
 \ S" secret" TELNET-PASSWORD
 \ TLS-CA /forth/roots.pem          \ check HTTPS certificates
