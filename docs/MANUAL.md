@@ -246,6 +246,7 @@ S" T140 O4 L4 EEFG GFED CCDE E.D8D2" PLAY
 | `POWER-OFF` | ( -- ) | switch the PicoCalc off (needs keyboard BIOS 1.4 or later) |
 | `BIOS-VERSION` | ( -- n ) | keyboard controller firmware ("BIOS") version: 16 for 1.6, 17 for 1.7; 0 for versions before 1.6, which do not report it; -1 without the controller |
 | `KEYBOARD?` `SD?` | ( -- flag ) | is the keyboard controller / an SD card present? |
+| `.KBD` | ( -- ) | how the conversation with the keyboard controller is going: whether it answers, its BIOS version, counts of requests, answers, refusals, timeouts and garbled answers, and the bus lines |
 | `CPU-TEMP` | ( -- n ) | chip temperature in tenths of a degree C |
 | `CPU-MHZ` | ( -- n ) | system clock |
 | `LCD-MHZ` | ( n -- ) | LCD SPI clock; the default is the panel's rated 62.5 MHz, which an RP2350 rounds down to 37.5 MHz. Many panels also work at 75 (`75 LCD-MHZ`) |
@@ -645,7 +646,7 @@ on-board LED is wired to the wireless chip; `LED` starts the radio to reach it.
 |---|---|
 | LCD, ST7365P 320x320 | SPI1: GP10 SCK, GP11 MOSI, GP12 MISO, GP13 CS, GP14 D/C, GP15 reset |
 | SD card | SPI0: GP16 MISO, GP17 CS, GP18 SCK, GP19 MOSI, GP22 card detect |
-| Keyboard and battery controller | I2C1: GP6 SDA, GP7 SCL, address 0x1F |
+| Keyboard and battery controller | I2C1: GP6 SDA, GP7 SCL, address 0x1F, 10 kHz; 4.7 kOhm pull-ups on the board |
 | PSRAM, 8 MB | PIO: GP20 CS, GP21 SCK, GP2 MOSI, GP3 MISO |
 | Speakers | PWM: GP26, GP27 |
 | Serial console | UART0: GP0 TX, GP1 RX |
@@ -654,6 +655,14 @@ on-board LED is wired to the wireless chip; `LED` starts the radio to reach it.
 The CalcForth firmware is a normal UF2 image linked at the start of flash. It
 does not write to flash, so it works with the SD-card UF2 loader, which keeps
 the top of flash for itself.
+
+**If the keyboard stops answering.** The keyboard controller is an STM32
+running ClockworkPi's firmware ("BIOS"). If its I2C bus is disturbed, it can
+stop answering altogether: CalcForth then says so at start-up, `KEYBOARD?`
+returns false and `.KBD` counts refused requests. Switching the PicoCalc off
+and on restarts the controller. BIOS 1.6 and later also restart their I2C by
+themselves after 2.5 seconds without traffic. The serial console keeps
+working meanwhile.
 
 ## 14. Writing programs
 

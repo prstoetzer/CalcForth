@@ -1,6 +1,6 @@
 # Programming the PicoCalc in Forth
 
-A tutorial for [CalcForth](../../README.md) 1.2.0 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
+A tutorial for [CalcForth](../../README.md) 1.2.1 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
 
 ## Contents
 
@@ -43,7 +43,7 @@ Forth is small enough to understand completely. The whole language is a dictiona
 
 ### What you need
 
-- A PicoCalc running CalcForth 1.2.0. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
+- A PicoCalc running CalcForth 1.2.1. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
 - An SD card, from Chapter 13 on, to keep your programs.
 - For Part III, a Pico 2 W and a 2.4 GHz Wi-Fi network.
 
@@ -2804,6 +2804,7 @@ The CalcForth download has `clock.fs`, which draws a clock face with hands.
 | `CPU-MHZ` | ( -- n ) | the processor's clock speed |
 | `LCD-MHZ` | ( n -- ) | the speed of the link to the screen |
 | `KEYBOARD?` `SD?` | ( -- flag ) | is the keyboard controller there; is a card in? |
+| `.KBD` | ( -- ) | how the conversation with the keyboard controller is going |
 | `REBOOT` | ( -- ) | restart CalcForth |
 | `BOOTSEL` | ( -- ) | restart into the Pico's USB loader, to install new firmware |
 
@@ -3534,7 +3535,7 @@ This appendix gathers the words of this book in one place, by subject, with the 
 | Random numbers | `RND` `RANDOM` `FRANDOM` `SEED` | 16 |
 | Sound | `BEEP` `TONE` `SOUND` `QUIET` `VOLUME` `VOLUME@` `PLAY` `PLAYING?` | 17 |
 | Power | `BATTERY` `CHARGING?` `POWER-OFF` `BIOS-VERSION` `BACKLIGHT` `KBD-BACKLIGHT` | 18 |
-| The Pico | `CPU-TEMP` `CPU-MHZ` `LCD-MHZ` `KEYBOARD?` `SD?` `REBOOT` `BOOTSEL` | 18 |
+| The Pico | `CPU-TEMP` `CPU-MHZ` `LCD-MHZ` `KEYBOARD?` `.KBD` `SD?` `REBOOT` `BOOTSEL` | 18 |
 | PSRAM | `PSRAM-SIZE` `.PSRAM` `PSRAM@` `PSRAM!` `PSRAMC@` `PSRAMC!` `>PSRAM` `PSRAM>` | 18 |
 | Pins | `PIN-INPUT` `PIN-OUTPUT` `PIN-PULLUP` `PIN-PULLDOWN` `PIN!` `PIN@` `ADC@` `LED` | 18 |
 | Serial and USB | `SERIAL-ON` `SERIAL-OFF` `BAUD` `USB-ON` `USB-OFF` `USB?` | 22 |

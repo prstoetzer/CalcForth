@@ -215,9 +215,11 @@ releases accordingly:
 - The Pico 2 W firmware has been run on a PicoCalc: it boots, joins Wi-Fi, and the
   screen and keyboard work. That first contact found three problems: no readings
   from the keyboard controller's registers other than the key queue, PSRAM not
-  found, and stray characters at start-up. 1.2.0 fixes them following ClockworkPi's
-  reference code; the fixes pass in the emulator against models of the controller
-  and the PSRAM chip, but still need confirming on real hardware. The Pico 2
+  found, and stray characters at start-up. 1.2.0 fixed them following ClockworkPi's
+  reference code, but its new keyboard bus check silenced the controller on the
+  Pico 2 W; 1.2.1 fixes that. The emulator now models the controller at the bus
+  level, including how its I2C library locks up after a bus error, and 1.2.1
+  passes there; the fixes still need confirming on real hardware. The Pico 2
   firmware (without Wi-Fi) has not been run.
 - The network code (Wi-Fi joining logic, TCP, UDP, DNS, ping, HTTP and HTTPS
   with certificate checking, redirects, chunked bodies, NTP, the telnet

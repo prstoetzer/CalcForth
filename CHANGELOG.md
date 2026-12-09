@@ -1,5 +1,36 @@
 # Changes
 
+## 1.2.1
+
+Fixed:
+
+- The keyboard stopped working on a Pico 2 W with 1.2.0, and the start-up
+  screen said "Keyboard controller not responding". 1.2.0 checked the
+  keyboard bus at start-up before configuring its pins. The RP2350 leaves a
+  pin's input switched off until it is configured, so the bus looked stuck
+  low, and CalcForth sent its "bus clear" sequence, which ends with a START
+  followed at once by a STOP. The keyboard controller's I2C library (ST's HAL
+  for the STM32F1) treats that as a bus error and holds its I2C in reset. The
+  controller then answers nothing until it restarts: after 2.5 s of silence
+  with BIOS 1.6 or later, only when the PicoCalc is switched off with an
+  older BIOS. CalcForth now configures the pins first, as ClockworkPi's
+  drivers do, and touches the bus outside the I2C block only to free a bus
+  that it really finds held low: nine clock pulses, so the controller can
+  finish its byte, then a STOP made without a START before it.
+- Each keyboard transfer now runs as the Pico SDK's own transfers do, and
+  the next one starts only once the last has ended with its STOP. A
+  transfer that does not end is stopped with the I2C block's own abort,
+  never by resetting the block in the middle of a byte. `REBOOT`, `BOOTSEL`
+  and a crash let a transfer that is under way finish first.
+
+New:
+
+- `.KBD` reports how the conversation with the keyboard controller is going:
+  whether it answers, its BIOS version, the number of requests, answers,
+  refusals, timeouts and garbled answers, and the state of the bus lines.
+- If the controller does not answer at start-up, CalcForth says to switch
+  the PicoCalc off and on, which restarts it.
+
 ## 1.2.0
 
 New:

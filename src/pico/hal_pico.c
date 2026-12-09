@@ -249,6 +249,7 @@ void hal_poll(void) {
 void hal_idle(void) {}
 
 void hal_reboot(bool to_bootsel) {
+    kbd_quiesce();
     pico_save_time();
     hal_serial_flush();
     sleep_ms(20);
@@ -370,6 +371,7 @@ static void w_usb_off(void) { usb_echo = false; }
 static void w_usb_q(void) { push(FLAG(stdio_usb_connected())); }
 static void w_sd_q(void) { push(FLAG(sd_present())); }
 static void w_kbd_q(void) { push(FLAG(kbd_present())); }
+static void w_dot_kbd(void) { kbd_report(); }
 static void w_cpu_temp(void) { /* tenths of a degree C */
     int raw = hal_adc_read(4);
     float v = raw * 3.3f / 4096.0f;
@@ -388,6 +390,7 @@ const cword_t platform_words[] = {
     {"USB?", w_usb_q, 0},
     {"SD?", w_sd_q, 0},
     {"KEYBOARD?", w_kbd_q, 0},
+    {".KBD", w_dot_kbd, 0},
     {"CPU-TEMP", w_cpu_temp, 0},
     {"CPU-MHZ", w_clock_mhz, 0},
     {"LCD-MHZ", w_lcd_mhz, 0},

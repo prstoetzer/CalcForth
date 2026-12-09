@@ -56,7 +56,9 @@ static void banner(bool psram) {
         forth_cr();
     }
     if (!kbd_wait(2000)) {
-        forth_puts("Keyboard controller not responding");
+        forth_puts("Keyboard controller not answering: switch the");
+        forth_cr();
+        forth_puts("PicoCalc off and on.  .KBD shows more.");
         forth_cr();
     }
     forth_puts("Type HELP for a quick tour.");
