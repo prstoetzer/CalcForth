@@ -13,7 +13,7 @@
 #include <setjmp.h>
 #include <string.h>
 
-#define CALCFORTH_VERSION "1.1"
+#define CALCFORTH_VERSION "1.1.1"
 
 /* ------------------------------------------------------------------ */
 /* Cell types                                                          */
@@ -63,6 +63,10 @@ typedef double fcell;
 #define LSTACK_CELLS 512
 #endif
 #define STACK_GUARD 64          /* guard cells on each side of a stack */
+/* Each return stack cell has a shadow RSHADOW_OFF cells above it, where the
+ * inner interpreter keeps a copy of each return address it pushes, so that
+ * EXIT can tell a return address from something left there by >R. */
+#define RSHADOW_OFF (RSTACK_CELLS + 2 * STACK_GUARD)
 #define TIB_SIZE 256
 #define PAD_SIZE 256
 #define HOLD_SIZE (2 * CELL_BITS + 64)
@@ -382,6 +386,8 @@ cell xt_to_name(cell xt);  /* nt or 0 if none (noname) */
 bool in_dict(const void *p);
 cell traverse_wordlist(wordlist_t *wl, bool (*fn)(cell nt, void *ctx), void *ctx);
 void marker_restore(cell here_addr, wordlist_t *cur, int norder, wordlist_t **order);
+void rshadow_init(void);
+void rshadow_reset(void);
 extern const cword_t *cword_tables[];
 extern int cword_count;
 extern cfunc_t cfunc_table[];

@@ -122,11 +122,27 @@ cell find_in(wordlist_t *wl, const char *name, cell len) {
     return 0;
 }
 
+/* The words that put the search order right are found whatever the search
+ * order holds, so that a vocabulary name typed on its own (which replaces
+ * FORTH at the top of the order) or 0 SET-ORDER can always be undone. */
+static const char *const root_names[] = {
+    "FORTH", "ONLY", "ALSO", "PREVIOUS", "DEFINITIONS", "ORDER", "WORDS",
+    "FORTH-WORDLIST", "GET-ORDER", "SET-ORDER", NULL};
+
+static bool is_root_name(const char *name, cell len) {
+    for (int i = 0; root_names[i]; i++)
+        if (name_eq(root_names[i], (cell)strlen(root_names[i]), name, len)) return true;
+    return false;
+}
+
 cell find_name(const char *name, cell len) {
+    bool forth_in_order = false;
     for (int i = 0; i < vm.norder; i++) {
         cell nt = find_in(vm.order[i], name, len);
         if (nt) return nt;
+        if (vm.order[i] == vm.forth_wl) forth_in_order = true;
     }
+    if (!forth_in_order && is_root_name(name, len)) return find_in(vm.forth_wl, name, len);
     return 0;
 }
 
@@ -187,6 +203,7 @@ cell traverse_wordlist(wordlist_t *wl, bool (*fn)(cell nt, void *ctx), void *ctx
 /* Restore the dictionary to the state when HERE was here_addr
  * (used by MARKER and FORGET). */
 void marker_restore(cell here_addr, wordlist_t *cur, int norder, wordlist_t **order) {
+    rshadow_reset(); /* no shadow may point into the code that goes */
     wordlist_t **pp = &vm.wordlists;
     while (*pp) {
         if ((cell)*pp >= here_addr)

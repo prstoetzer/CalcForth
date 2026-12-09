@@ -25,12 +25,45 @@ cell prim_xt[T_NTOKENS];
 
 #define POLL_INTERVAL 512
 
-bool valid_xt(cell xt) {
-    if (!in_dict((void *)xt) || (xt & (CELLSZ - 1))) return false;
+static inline bool xt_ok(cell xt) {
+    if ((uint8_t *)xt < vm.dict || (uint8_t *)xt >= vm.dict_end || (xt & (CELLSZ - 1))) return false;
     cell tok = *(cell *)xt;
     if (tok < 0 || tok >= T_NTOKENS) return false;
     if (tok == T_CFUNC && (((cell *)xt)[1] < 0 || ((cell *)xt)[1] >= cword_count)) return false;
     return true;
+}
+
+bool valid_xt(cell xt) { return xt_ok(xt); }
+
+/* A return address taken off the return stack must lead back into threaded
+ * code: either to the cell after the one that vm_run() started with, or to
+ * a cell in the dictionary that holds a valid execution token.  Anything
+ * else was put there by >R, or the return address was taken away by R> or
+ * RDROP, and following it would crash the system.
+ *
+ * code_index() gives the offset of an address from the start of the
+ * dictionary in cells, rotated so that a misaligned address or one outside
+ * the dictionary gives a huge number: one compare checks both, which keeps
+ * the test cheap on the Cortex-M0+. */
+#if CELL_BITS == 64
+#define CELL_SHIFT 3
+#else
+#define CELL_SHIFT 2
+#endif
+static inline ucell code_index(ucell a, ucell lo) {
+    ucell d = a - lo;
+    return (d >> CELL_SHIFT) | (d << (CELL_BITS - CELL_SHIFT));
+}
+
+static inline bool ret_ok(const cell *p, const cell *home, ucell lo, ucell ncells) {
+    if (__builtin_expect(code_index((ucell)p, lo) < ncells, 1)) {
+        cell x = *p;
+        if (code_index((ucell)x, lo) >= ncells) return false;
+        ucell tok = (ucell)*(cell *)x;
+        if (tok >= T_NTOKENS) return false;
+        return tok != T_CFUNC || (ucell)((cell *)x)[1] < (ucell)cword_count;
+    }
+    return p == home;
 }
 
 static void vm_check_slow(void) {
@@ -52,6 +85,22 @@ static void vm_check_slow(void) {
 }
 
 static void bad_xt(void) { forth_throw(ERR_BAD_ADDR); }
+static void __attribute__((noreturn)) rstack_imbalance(void) { forth_throw(ERR_RSTACK_IMBAL); }
+
+/* The shadow of a return stack cell that holds no return address points at
+ * this one-cell thread, whose word throws -25: so even a value left by >R
+ * that happens to equal it leads nowhere dangerous. */
+static cell rs_trap_thread[1];
+
+void rshadow_reset(void) {
+    cell *shadow = vm.rplim - STACK_GUARD + RSHADOW_OFF;
+    for (int i = 0; i < RSTACK_CELLS + 2 * STACK_GUARD; i++) shadow[i] = (cell)rs_trap_thread;
+}
+
+void rshadow_init(void) {
+    rs_trap_thread[0] = nt_to_xt(make_cword("(RSTACK-TRAP)", rstack_imbalance, 0));
+    rshadow_reset();
+}
 static void not_created(void) { forth_throw(ERR_NOT_CREATED); }
 static void do_abortq(const char *s, cell len) {
     vm.abort_msg = s;
@@ -85,6 +134,13 @@ void vm_run(cell *start_ip) {
     cell *const sp_hi = vm.sp0 + 1;   /* register-form empty stack */
     cell *const sp_lo = vm.splim + 1;
     cell *const rp_lo = vm.rplim;
+    cell *const rp_base = vm.rp;           /* EXIT may not pop above this */
+    const cell *const home = start_ip + 1; /* where the outermost word returns */
+    const ucell code_lo = (ucell)vm.dict;  /* for checking return addresses */
+    const ucell code_cells = (ucell)(vm.dict_end - vm.dict) / CELLSZ;
+    /* An EXIT that pops the cell above this run's part of the return stack
+     * must take the checked path, which refuses it. */
+    rp_base[RSHADOW_OFF] = (cell)rs_trap_thread;
     cell t, u;
     fcell f;
 
@@ -145,12 +201,14 @@ void vm_run(cell *start_ip) {
 L_DOCOL:
     CHECK();
     *--rp = (cell)ip;
+    rp[RSHADOW_OFF] = (cell)ip;
     ip = w + 1;
     NEXT;
 L_DOCREATE:
     PUSH((cell)(w + 2));
     if (w[1]) {
         *--rp = (cell)ip;
+        rp[RSHADOW_OFF] = (cell)ip;
         ip = (cell *)w[1];
     }
     NEXT;
@@ -179,10 +237,20 @@ L_CFUNC:
 L_HALT:
     SAVE();
     return;
+rstack_bad:
+    CALLC(rstack_imbalance());
 
     /* ---------------- runtime words ---------------- */
 L_EXIT:
+    /* the usual case: the cell holds the return address that DOCOL put there */
+    if (__builtin_expect(*rp != rp[RSHADOW_OFF], 0)) goto exit_checked;
     ip = (cell *)*rp++;
+    NEXT;
+exit_checked:
+    /* changed by R> ... >R, or not a return address at all */
+    if (__builtin_expect(rp >= rp_base, 0)) goto rstack_bad;
+    ip = (cell *)*rp++;
+    if (__builtin_expect(!ret_ok(ip, home, code_lo, code_cells), 0)) goto rstack_bad;
     NEXT;
 L_LIT:
     PUSH(*ip++);
@@ -255,8 +323,10 @@ L_PLOOP:
     }
     NEXT;
 L_LEAVE:
+    if (__builtin_expect(rp + 3 > rp_base, 0)) goto rstack_bad;
     ip = (cell *)rp[2];
     rp += 3;
+    if (__builtin_expect(!ret_ok(ip, home, code_lo, code_cells), 0)) goto rstack_bad;
     NEXT;
 L_UNLOOP:
     rp += 3;
@@ -306,6 +376,7 @@ L_DOES:
     w = (cell *)vm.latest_xt;
     if (!w || *w != T_DOCREATE) CALLC(not_created());
     w[1] = (cell)ip;
+    if (__builtin_expect(*rp != rp[RSHADOW_OFF], 0)) goto exit_checked;
     ip = (cell *)*rp++;
     NEXT;
 L_LENTER:

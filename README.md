@@ -46,7 +46,7 @@ the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
 
 ## Installing
 
-Three firmware files are provided:
+Three firmware files are attached to each [release](../../releases/latest):
 
 | File | Core board |
 |---|---|

@@ -287,6 +287,20 @@ static void draw_bar(int r, const char *s) {
     draw_row(r, text, attr, C_BAR_BG);
 }
 
+/* The key reminder on the bottom bar: the longest one that fits the font in
+ * use.  The bottom-right cell is never written, so one column is lost. */
+static const char *key_hint(void) {
+    static const char *const hints[] = {
+        "^S save  ^R run  ^F find  ^K cut  ^U paste  Esc quit  F1 help", /* 64 columns */
+        "^S save ^R run ^F find ^K cut ^U paste Esc quit F1 help",
+        "^S save  ^R run  ^F find  Esc quit  F1 help",                   /* 53 columns */
+        "^S save ^R run ^F find Esc quit F1 help",                       /* 40 columns */
+    };
+    for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++)
+        if ((int)strlen(hints[i]) < scols) return hints[i];
+    return hints[sizeof hints / sizeof hints[0] - 1];
+}
+
 static void scroll_to_cursor(void) {
     size_t cls = line_start(cur);
     /* vertical */
@@ -362,7 +376,7 @@ static void render(void) {
     if (msg[0])
         draw_bar(srows - 1, msg);
     else
-        draw_bar(srows - 1, "^S save ^R run ^F find ^K cut ^U paste Esc quit F1 help");
+        draw_bar(srows - 1, key_hint());
     full_redraw = false;
     /* place the cursor */
     int crow = 1, ccol = col_of(cur) - hscroll;

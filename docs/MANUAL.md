@@ -34,6 +34,18 @@ floating-point stack.
   its execution token, and a memory access the processor faults on (an
   unaligned cell access on the RP2040, or an address with nothing behind it)
   gives error -9 ("invalid memory address") instead of hanging the PicoCalc.
+- **Return stack**: `EXIT`, `DOES>` and `LEAVE` check the return address
+  they take off the return stack, so a word that leaves something there with
+  `>R`, or takes its own return address away with `R>` or `RDROP`, stops with
+  error -25 ("return stack imbalance") instead of crashing. Words that change
+  their return address on purpose, such as `R> CELL+ >R` to skip inline data,
+  still work, as long as the new address is threaded code.
+- **Search order**: `FORTH`, `ONLY`, `ALSO`, `PREVIOUS`, `DEFINITIONS`,
+  `ORDER`, `WORDS`, `FORTH-WORDLIST`, `GET-ORDER` and `SET-ORDER` are found
+  whatever the search order holds, so typing a vocabulary's name on its own
+  (which replaces `FORTH` at the top of the order) can always be undone with
+  `FORTH`. A word that exists, but in a word list that is not in the search
+  order, is reported as "not in the search order" rather than "undefined word".
 - **Internals**: words used by the compiler live in a separate `INTERNALS`
   word list; `ALSO INTERNALS WORDS PREVIOUS` lists them.
 
@@ -287,6 +299,9 @@ strings, numbers and control-flow words each have their own colour.
 | Tab | indent to the next multiple of 4 columns |
 | Ctrl-L | redraw the screen |
 | F1 | key help |
+
+The bottom line reminds you of the most used keys, in as many words as the
+font leaves room for; F1 shows them all.
 
 ## 8. Memory
 

@@ -1,5 +1,22 @@
 # Changes
 
+## 1.1.1
+
+- A return stack left unbalanced (`>R` without `R>`, an `R> DROP` too many,
+  `EXIT` from inside a `DO` loop without `UNLOOP`) now stops the program with
+  error -25, "return stack imbalance", instead of crashing the host build or
+  hanging the PicoCalc. `EXIT`, `DOES>` and `LEAVE` check the address they
+  return to; a copy of each return address kept beside the return stack keeps
+  the usual case fast. Code made mostly of calls, such as a recursive
+  Fibonacci, runs about 6% slower on the RP2040 (measured in an emulator).
+- Typing a vocabulary's name on its own no longer traps you: `FORTH`, `ONLY`,
+  `ALSO`, `PREVIOUS`, `DEFINITIONS`, `ORDER`, `WORDS`, `FORTH-WORDLIST`,
+  `GET-ORDER` and `SET-ORDER` are found whatever the search order holds.
+- A word that is defined, but in a word list that is not in the search order,
+  is reported as "not in the search order" instead of "undefined word".
+- The editor's key reminder fits every font; it was cut off in the standard
+  font ("F1 h").
+
 ## 1.1
 
 - Networking on the Pico 2 W (`calcforth-pico2w.uf2`): `WIFI-SETUP` and the

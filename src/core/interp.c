@@ -518,6 +518,15 @@ const char *throw_message(cell code) {
     }
 }
 
+/* True if a name that was not found is defined in a word list that is not
+ * in the search order, such as FORTH after a vocabulary name typed alone. */
+static bool in_hidden_wordlist(const char *name, cell len) {
+    if (len <= 0 || find_name(name, len)) return false;
+    for (wordlist_t *wl = vm.wordlists; wl; wl = wl->link)
+        if (find_in(wl, name, len)) return true;
+    return false;
+}
+
 static void print_location(void) {
     /* innermost file being included */
     for (int i = vm.isp; i > 0; i--) {
@@ -572,6 +581,8 @@ void print_error(cell code) {
         if (code == ERR_UNDEFINED || code == ERR_COMPILE_ONLY) {
             forth_type(vm.err_word, vm.err_wordlen);
             forth_puts(" ? ");
+            if (code == ERR_UNDEFINED && vm.err_word && in_hidden_wordlist(vm.err_word, vm.err_wordlen))
+                m = "not in the search order";
         }
         if (m)
             forth_puts(m);

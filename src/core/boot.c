@@ -9,7 +9,7 @@
 #include "hal.h"
 
 static cell dstack[DSTACK_CELLS + 2 * STACK_GUARD];
-static cell rstack[RSTACK_CELLS + 2 * STACK_GUARD];
+static cell rstack[2 * (RSTACK_CELLS + 2 * STACK_GUARD)]; /* second half: shadow */
 static fcell fstack[FSTACK_CELLS + 2 * STACK_GUARD];
 static cell lstack[LSTACK_CELLS + 2 * STACK_GUARD];
 static cell dict_mem[FORTH_DICT_SIZE / sizeof(cell)];
@@ -254,6 +254,7 @@ void forth_init(void) {
     register_cwords(internal_compile_words);
     register_cwords(internal_tools_words);
     register_cwords(internal_facility_words);
+    rshadow_init();
     vm.current = vm.forth_wl;
     for (int i = 0; word_tables[i]; i++) register_cwords(word_tables[i]);
     core_words_init();
