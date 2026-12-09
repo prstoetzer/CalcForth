@@ -1,0 +1,223 @@
+# CalcForth
+
+A full Forth-2012 system for the [ClockworkPi PicoCalc](https://www.clockworkpi.com/picocalc),
+for the Raspberry Pi Pico (RP2040), Pico 2 (RP2350) and Pico 2 W core boards.
+It boots straight to an interactive Forth prompt on the PicoCalc's 320x320 screen
+and keyboard, with an SD-card file system, a full-screen editor, graphics, sound,
+the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
+
+![CalcForth screens](docs/img/gallery.png)
+
+## Features
+
+- **Forth-2012**: all of Core, Core Extensions, Block, Double-Number, Exception,
+  Facility (+ext), File-Access (+ext), Floating-Point (+ext, IEEE double precision),
+  Locals, Memory-Allocation, Programming-Tools, Search-Order and String word sets.
+  It passes the Forth-2012 test suite and the floating-point tests (including
+  `paranoia`) with no errors on the 32- and 64-bit host builds.
+- **Fast**: token-threaded code with computed-goto dispatch, a cached top of stack,
+  and a separate floating-point stack. 32-bit cells on the PicoCalc.
+- **Console**: hardware-scrolled text console with three fonts (5x8, 6x12, 8x16:
+  64, 53 or 40 columns), 16 colours, ANSI escape sequences, a blinking cursor,
+  and a status line showing the number base, the top of the stack, the clock and
+  the battery level.
+- **Line editor** with history (Up/Down), Tab completion of word names,
+  insert/overwrite, and the usual Ctrl keys.
+- **Screen editor**: `EDIT file.fs` opens a full-screen editor with Forth syntax
+  colouring, find, go-to-line, cut/copy/paste of lines; F5 saves and runs the file.
+- **SD card**: FAT32/exFAT with long file names, directories, the File-Access word
+  set, `INCLUDE`/`REQUIRE`, Forth blocks stored in a file, and shell words
+  (`LS CD PWD CAT CP MV RM MKDIR RMDIR DF`). `/forth/autoexec.fs` runs at start-up.
+- **Graphics**: pixels, lines, rectangles, circles, ellipses, triangles (outline
+  and filled), bitmap blits and text anywhere on screen, in 16-bit colour.
+- **Sound**: tones and a background Music Macro Language player (`PLAY`) on the
+  PicoCalc speakers.
+- **Hardware**: battery level and charging state, screen and keyboard backlights,
+  power off, raw key state, GPIO, ADC, 8 MB PSRAM, CPU temperature.
+- **Safety nets**: stack over/underflow checks, Ctrl-C or Brk stops a runaway
+  program, and a bad memory access gives error -9 instead of a crash.
+- **Serial console**: everything is mirrored on the PicoCalc's USB-C serial port
+  (115200 baud) and the Pico's own USB port, so you can also work from a computer.
+- **Networking** (Pico 2 W): `WIFI-SETUP` joins a network and remembers it;
+  TCP and UDP connections behave like files (`READ-LINE`, `WRITE-LINE` ...);
+  DNS, ping, HTTP and HTTPS (`HTTP-GET`, `CURL`, `WGET`, and `INCLUDE` straight
+  from a URL), TLS with optional certificate checking, the clock set by NTP, and
+  a telnet console so you can use the PicoCalc from a computer over Wi-Fi.
+
+## Installing
+
+Three firmware files are provided:
+
+| File | Core board |
+|---|---|
+| `calcforth-pico.uf2` | Raspberry Pi Pico / Pico W (RP2040), no networking |
+| `calcforth-pico2.uf2` | Raspberry Pi Pico 2 (RP2350); also runs on a Pico 2 W, without Wi-Fi |
+| `calcforth-pico2w.uf2` | Raspberry Pi Pico 2 W (RP2350 with Wi-Fi), everything including networking |
+
+**With the SD-card boot loader** (the [UF2 loader](https://github.com/pelrun/uf2loader)
+that ships on recent PicoCalc SD cards): copy `calcforth-pico.uf2` to the card's
+`/pico1-apps` folder, or `calcforth-pico2.uf2` or `calcforth-pico2w.uf2` to
+`/pico2-apps`, then choose it from the loader's menu.
+
+**Directly**: hold the Pico's BOOTSEL button while connecting its USB port to a
+computer, then copy the UF2 file to the `RPI-RP2` (or `RP2350`) drive that appears.
+Once CalcForth is running, the word `BOOTSEL` restarts into this mode, so you can
+update without opening the case.
+
+## First steps
+
+```forth
+2 3 + .                     \ 5
+: SQUARE  DUP * ;  7 SQUARE .  \ 49
+WORDS                       \ list every word;  APROPOS LINE  finds some
+SEE SQUARE                  \ decompile
+RED COLOR 160 160 60 FILL-CIRCLE
+S" T120 L8 CDEFGAB>C" PLAY  \ a scale, played in the background
+HELP                        \ a short tour
+```
+
+On a Pico 2 W:
+
+```forth
+WIFI-SETUP                  \ pick a network, type the password, save it
+.WIFI                       \ address, signal strength
+PING example.com
+CURL https://example.com/   \ show a page
+-300 TIMEZONE .TIME         \ the clock was set from the internet
+TELNET-ON                   \ now: telnet <address> from a computer
+```
+
+The `examples` folder has programs to copy to the SD card (for example to `/forth`):
+
+| File | What it does |
+|---|---|
+| `mandel.fs` | the Mandelbrot set, fixed-point maths with a floating-point palette |
+| `turtle.fs` | turtle graphics: `TREE-DEMO`, `SNOW-DEMO` (Koch snowflake) |
+| `snake.fs` | the snake game, steered with the arrow keys |
+| `clock.fs` | an analog clock |
+| `music.fs` | tunes and sound effects |
+| `files.fs` | reading and writing files, a `wc` clone |
+| `bench.fs` | sieve, Fibonacci, floating-point and graphics benchmarks |
+| `autoexec.fs` | a commented start-up file to customise |
+| `weather.fs` | current weather from Open-Meteo over HTTPS (Pico 2 W) |
+| `webserver.fs` | a web page served by the PicoCalc, with a form that writes on its screen (Pico 2 W) |
+| `term.fs` | a telnet terminal for bulletin boards and other computers (Pico 2 W) |
+
+Load one with `INCLUDE mandel.fs`.
+
+## Keys
+
+| Key | At the prompt |
+|---|---|
+| Brk (Shift+Esc) or Ctrl-C | stop the running program |
+| Up / Down (Ctrl-P / Ctrl-N) | previous / next line in the history |
+| Left / Right, Home / End | move in the line (Ctrl-B, Ctrl-F, Ctrl-A, Ctrl-E) |
+| Tab | complete a word name; press again for the next match |
+| Del (Ctrl-D), Backspace | delete |
+| Ctrl-U / Ctrl-K / Ctrl-W | delete to the start / to the end / the previous word |
+| Esc | clear the line |
+| Ins | toggle overwrite |
+| Ctrl-L | clear the screen |
+
+In the screen editor (`EDIT name`, `ED name`, or `EDIT` alone for the last file):
+
+| Key | Action |
+|---|---|
+| F2 or Ctrl-S | save |
+| F5 or Ctrl-R | save, leave the editor and `INCLUDE` the file |
+| Esc, F10 or Ctrl-Q | leave (asks before discarding changes) |
+| Ctrl-F, F3 | find, find next |
+| Ctrl-G | go to a line |
+| Ctrl-K / Ctrl-C / Ctrl-U | cut line / copy line / paste lines |
+| Ctrl+Home, Ctrl+End | top / bottom of the file |
+| F1 | help |
+
+Hold any key while the PicoCalc starts to skip `autoexec.fs`.
+
+## Memory
+
+| | Pico (RP2040) | Pico 2 (RP2350) | Pico 2 W |
+|---|---|---|---|
+| Dictionary | 112 KB (99 KB free at start) | 256 KB | 192 KB |
+| `ALLOCATE` heap | 48 KB | 128 KB | 64 KB |
+| PSRAM (via `PSRAM@` `>PSRAM` ...) | 8 MB | 8 MB | 8 MB |
+| Stacks (cells) | data 512, return 512, float 64 | same | same |
+
+On the Pico 2 W about 130 KB of RAM goes to the network stack and TLS.
+
+`.FREE` shows what is left. `MARKER` and `FORGET` reclaim dictionary space.
+
+## Documentation
+
+[docs/MANUAL.md](docs/MANUAL.md) is the reference for everything beyond the
+standard: screen, graphics, sound, files, networking, the PicoCalc hardware,
+and the implementation details (cell size, error codes, limits).
+
+## Building from source
+
+You need the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.x
+with its submodules (`git submodule update --init` in the SDK: `tinyusb`, and
+for the Pico 2 W `cyw43-driver`, `lwip` and `mbedtls`), CMake and an
+`arm-none-eabi` GCC.
+
+```sh
+export PICO_SDK_PATH=/path/to/pico-sdk
+./build.sh          # builds all three boards into dist/
+```
+
+Or one board at a time:
+`cmake -S . -B build/pico2w -DPICO_BOARD=pico2_w && cmake --build build/pico2w`.
+`-DPICO_BOARD=pico_w` builds an experimental Pico W version with networking;
+its RAM is tight for TLS, and it has not been tried.
+
+### Host build and tests
+
+The same Forth core builds as a Linux program, with a simulated PicoCalc screen that
+can be saved as a PNG. It is handy for developing programs and for testing.
+
+```sh
+make host                           # build/host/calcforth
+build/host/calcforth                # interactive, with line editing
+build/host/calcforth -s shot.png prog.fs   # run a file, save the screen at exit
+make test                           # Forth-2012 test suite, 32- and 64-bit cells
+```
+
+`make host-net` (with `PICO_SDK_PATH` set) builds the host version with the
+network code, the same lwIP and mbedTLS as the firmware, on a Linux TAP
+interface (run it as root). Wi-Fi is simulated: `WIFI-SCAN` finds three
+networks, and `CalcLab` with the password `forth2012` connects, giving the
+PicoCalc side 10.77.0.2 and the computer 10.77.0.1. `make test-net` runs the
+network tests against local DNS, NTP, HTTP, HTTPS and echo servers on that link.
+
+## Status
+
+CalcForth was developed without PicoCalc hardware to hand, so treat these early
+releases accordingly:
+
+- The Forth system passes the Forth-2012 test suite on 32- and 64-bit host builds.
+- The RP2040 firmware was run in the [rp2040js](https://github.com/wokwi/rp2040js)
+  emulator: it boots, runs the interpreter over the serial port, and its LCD output
+  (captured from the emulated SPI bus) renders the console, status line and graphics
+  correctly. The console screenshot above comes from that emulation.
+- The RP2350 firmware (Pico 2 and Pico 2 W) builds from the same sources but has
+  not been run: no emulator covers the RP2350.
+- The network code (Wi-Fi joining logic, TCP, UDP, DNS, ping, HTTP and HTTPS
+  with certificate checking, redirects, chunked bodies, NTP, the telnet
+  console, `WIFI-SETUP` and the network examples) was tested with the host-net
+  build, which runs the same lwIP and mbedTLS code over a TAP interface against
+  local test servers. The Pico 2 W firmware builds, but its radio driver glue
+  (`src/net/wifi_cyw43.c`, a thin layer over the Pico SDK's `cyw43_arch`) has not
+  met a real Pico 2 W yet.
+- The keyboard, SD card, PSRAM, audio, battery and backlight drivers follow the
+  PicoCalc schematics and the keyboard controller's register map, but have not been
+  tried on a real PicoCalc yet. Reports and fixes are welcome.
+
+## Licence
+
+CalcForth is released under the MIT licence (see `LICENSE`). The console fonts are
+derived from [Spleen](https://github.com/fcambus/spleen) by Frederic Cambus
+(BSD 2-Clause, see `docs/LICENSE.spleen`). FatFs is by ChaN (BSD-style licence);
+the build takes it from the copy inside the Pico SDK's TinyUSB library. The
+Pico 2 W firmware also contains lwIP (BSD licence), Mbed TLS (Apache 2.0), and
+the CYW43 driver and Wi-Fi chip firmware from the Pico SDK, which Raspberry Pi
+licenses for use with its own microcontrollers only.

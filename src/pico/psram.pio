@@ -1,0 +1,48 @@
+; SPI master for the PicoCalc's 8 MB PSRAM (ESP-PSRAM64H / APS6404 type).
+; Side-set bit 0 = CS (active low), bit 1 = SCK.  Each transaction is
+; pushed as: [bits to write][bits to read][write bytes...] and the read
+; bytes come back through the RX FIFO.  One extra clock is inserted
+; before reading so data can be sampled safely at high clock rates.
+;
+; SPDX-License-Identifier: MIT
+
+.program psram_spi
+.side_set 2
+begin:
+    out x, 8            side 0b01
+    out y, 8            side 0b01
+    jmp x--, wloop      side 0b01
+wloop:
+    out pins, 1         side 0b00
+    jmp x--, wloop      side 0b10
+    jmp !y, begin       side 0b00
+    nop                 side 0b10
+    jmp rmid            side 0b00
+rloop:
+    in pins, 1          side 0b00
+rmid:
+    jmp y--, rloop      side 0b10
+
+% c-sdk {
+#include "hardware/gpio.h"
+static inline void psram_spi_program_init(PIO pio, uint sm, uint offset, float clkdiv,
+                                          uint pin_cs, uint pin_mosi, uint pin_miso) {
+    pio_sm_config c = psram_spi_program_get_default_config(offset);
+    sm_config_set_out_pins(&c, pin_mosi, 1);
+    sm_config_set_in_pins(&c, pin_miso);
+    sm_config_set_sideset_pins(&c, pin_cs);
+    sm_config_set_out_shift(&c, false, true, 8);
+    sm_config_set_in_shift(&c, false, true, 8);
+    sm_config_set_clkdiv(&c, clkdiv);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin_cs, 2, true);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin_mosi, 1, true);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin_miso, 1, false);
+    pio_gpio_init(pio, pin_miso);
+    pio_gpio_init(pio, pin_mosi);
+    pio_gpio_init(pio, pin_cs);
+    pio_gpio_init(pio, pin_cs + 1);
+    hw_set_bits(&pio->input_sync_bypass, 1u << pin_miso);
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

@@ -1,0 +1,139 @@
+# CalcForth firmware for the ClockworkPi PicoCalc.
+#
+#   cmake -B build/pico   -DPICO_BOARD=pico   && cmake --build build/pico
+#   cmake -B build/pico2  -DPICO_BOARD=pico2  && cmake --build build/pico2
+#   cmake -B build/pico2w -DPICO_BOARD=pico2_w && cmake --build build/pico2w   (Wi-Fi)
+#
+# (or just run ./build.sh)
+
+cmake_minimum_required(VERSION 3.13)
+
+if (NOT PICO_BOARD)
+    set(PICO_BOARD pico)
+endif()
+
+include(pico_sdk_import.cmake)
+
+# Pico W / Pico 2 W builds use mbedTLS with our configuration (src/net)
+set(PICO_MBEDTLS_CONFIG_FILE cf_mbedtls_config.h)
+
+project(calcforth C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+
+pico_sdk_init()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# FatFs ships with TinyUSB inside the Pico SDK
+set(FATFS_SRC ${PICO_SDK_PATH}/lib/tinyusb/lib/fatfs/source)
+if (NOT EXISTS ${FATFS_SRC}/ff.c)
+    message(FATAL_ERROR "FatFs not found in ${FATFS_SRC} (run: git submodule update --init lib/tinyusb in the SDK)")
+endif()
+
+# Forth source compiled into the firmware
+set(CORE_FS ${CMAKE_CURRENT_LIST_DIR}/src/forth/core.fs)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/core_fs.c
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_LIST_DIR}/tools/fs2c.py ${CMAKE_CURRENT_BINARY_DIR}/core_fs.c ${CORE_FS}
+    DEPENDS ${CORE_FS} ${CMAKE_CURRENT_LIST_DIR}/tools/fs2c.py)
+
+file(GLOB CORE_SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/core/*.c)
+file(GLOB PICO_SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/pico/*.c)
+
+# copy FatFs next to our ffconf.h so ff.c sees our configuration
+set(FATFS_DIR ${CMAKE_CURRENT_BINARY_DIR}/fatfs)
+foreach(f ff.c ff.h diskio.h ffunicode.c)
+    configure_file(${FATFS_SRC}/${f} ${FATFS_DIR}/${f} COPYONLY)
+endforeach()
+configure_file(${CMAKE_CURRENT_LIST_DIR}/src/pico/ffconf.h ${FATFS_DIR}/ffconf.h COPYONLY)
+
+add_executable(calcforth
+    ${CORE_SOURCES}
+    ${PICO_SOURCES}
+    ${CMAKE_CURRENT_BINARY_DIR}/core_fs.c
+    ${FATFS_DIR}/ff.c
+    ${FATFS_DIR}/ffunicode.c)
+
+pico_generate_pio_header(calcforth ${CMAKE_CURRENT_LIST_DIR}/src/pico/psram.pio)
+
+target_include_directories(calcforth PRIVATE
+    ${FATFS_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/src/pico
+    ${CMAKE_CURRENT_LIST_DIR}/src/core)
+
+# boards with the CYW43 radio get the network (Wi-Fi, TCP/IP, TLS)
+if (PICO_CYW43_SUPPORTED)
+    set(CALCFORTH_NET 1)
+endif()
+
+if (PICO_PLATFORM MATCHES "rp2350")
+    if (CALCFORTH_NET)
+        # lwIP, mbedTLS and the radio driver need about 130 KB of RAM
+        set(DICT_KB 192)
+        set(HEAP_KB 64)
+        set(OUTNAME calcforth-pico2w)
+    else()
+        set(DICT_KB 256)
+        set(HEAP_KB 128)
+        set(OUTNAME calcforth-pico2)
+    endif()
+    # keep the top 16 KB of RAM free below the scratch banks, so the C
+    # stack can grow to 24 KB (TLS handshakes are deep)
+    target_link_options(calcforth PRIVATE "LINKER:--defsym=HEAP_LIMIT=0x2007C000")
+else()
+    if (CALCFORTH_NET)
+        # Pico W: experimental, RAM is tight for TLS
+        set(DICT_KB 64)
+        set(HEAP_KB 16)
+        set(OUTNAME calcforth-picow)
+        target_link_options(calcforth PRIVATE "LINKER:--defsym=HEAP_LIMIT=0x2003C000")
+    else()
+        set(DICT_KB 112)
+        set(HEAP_KB 48)
+        set(OUTNAME calcforth-pico)
+    endif()
+endif()
+
+if (CALCFORTH_NET)
+    file(GLOB NET_SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/net/*.c)
+    target_sources(calcforth PRIVATE ${NET_SOURCES})
+    target_include_directories(calcforth PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/net)
+    target_compile_definitions(calcforth PRIVATE CALCFORTH_NET=1 CYW43_HOST_NAME=\"picocalc\")
+    target_link_libraries(calcforth pico_cyw43_arch_lwip_poll pico_lwip_mbedtls pico_mbedtls)
+endif()
+
+target_compile_definitions(calcforth PRIVATE
+    FORTH_DICT_SIZE=${DICT_KB}*1024
+    FORTH_HEAP_SIZE=${HEAP_KB}*1024
+    PICO_STACK_SIZE=0x1000
+    PICO_STDIO_USB_CONNECTION_WITHOUT_DTR=0
+    PICO_STDIO_DEFAULT_CRLF=0
+    PICO_STDIO_USB_STDOUT_TIMEOUT_US=20000)
+
+target_compile_options(calcforth PRIVATE -O2 -Wall -Wno-unused-parameter -Wno-sign-compare)
+if (CALCFORTH_STACK_USAGE) # -DCALCFORTH_STACK_USAGE=1 writes .su files for checking stack depth
+    target_compile_options(calcforth PRIVATE -fstack-usage)
+endif()
+
+target_link_libraries(calcforth
+    pico_stdlib
+    pico_bootrom
+    hardware_spi
+    hardware_i2c
+    hardware_dma
+    hardware_pwm
+    hardware_pio
+    hardware_adc
+    hardware_watchdog
+    hardware_clocks
+    hardware_sync)
+
+pico_enable_stdio_usb(calcforth 1)
+pico_enable_stdio_uart(calcforth 0)
+# newlib's printf: correctly rounded %e / %f for REPRESENT and F.
+pico_set_printf_implementation(calcforth compiler)
+pico_set_program_name(calcforth "CalcForth")
+pico_set_program_description(calcforth "Forth-2012 system for the ClockworkPi PicoCalc")
+pico_set_program_version(calcforth "1.1")
+set_target_properties(calcforth PROPERTIES OUTPUT_NAME ${OUTNAME})
+pico_add_extra_outputs(calcforth)

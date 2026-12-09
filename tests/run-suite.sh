@@ -1,0 +1,23 @@
+#!/bin/sh
+# Run the Forth-2012 test suite (Gerry Jackson et al.) against a host build.
+#   tests/run-suite.sh build/host32/calcforth
+# The suite is fetched into tests/forth2012-test-suite on first use.
+set -e
+FORTH=$(realpath "$1")
+HERE=$(dirname "$(realpath "$0")")
+SUITE=${SUITE:-$HERE/forth2012-test-suite}
+if [ ! -d "$SUITE" ]; then
+    git clone --depth 1 https://github.com/gerryjackson/forth2012-test-suite.git "$SUITE"
+fi
+WORK=$(mktemp -d)
+cp -r "$SUITE/src/." "$WORK/"
+cd "$WORK"
+echo "== $FORTH"
+"$FORTH" -q -x runtests.fth < /dev/null 2>&1 | tee "$WORK/output.txt" | tail -40
+echo "== floating point tests"
+cd "$WORK/fp"
+for t in ak-fp-test.fth fatan2-test.fs ieee-arith-test.fs ieee-fprox-test.fs fpzero-test.4th fpio-test.4th to-float-test.4th; do
+    echo "-- $t"
+    "$FORTH" -q -x -e 'S" ttester.fs" INCLUDED' -e "S\" $t\" INCLUDED" -e '[DEFINED] #ERRORS [IF] #ERRORS @ . CR [THEN]' < /dev/null 2>&1 | tail -6
+done
+rm -rf "$WORK"

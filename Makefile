@@ -1,0 +1,77 @@
+# CalcForth host build (Linux) for development and testing.
+#   make            64-bit host binary  build/host/calcforth
+#   make host32     32-bit host binary  build/host32/calcforth (same cell size as the Pico)
+#   make test       run the Forth-2012 test suites with both
+#   make host-net   host binary with Wi-Fi simulated over a TAP device (needs PICO_SDK_PATH, root)
+#   make test-net   network tests against local servers on that TAP device
+#   make firmware   build the PicoCalc UF2 files (needs PICO_SDK_PATH)
+
+CC      ?= gcc
+CFLAGS  ?= -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -std=gnu11
+SRC_CORE := $(wildcard src/core/*.c)
+SRC_HOST := $(wildcard src/host/*.c)
+FORTH_SRC := src/forth/core.fs
+
+all: host
+
+build/gen/core_fs.c: $(FORTH_SRC) tools/fs2c.py
+	@mkdir -p build/gen
+	python3 -I tools/fs2c.py $@ $(FORTH_SRC)
+
+build/host/calcforth: $(SRC_CORE) $(SRC_HOST) build/gen/core_fs.c src/core/*.h
+	@mkdir -p build/host
+	$(CC) $(CFLAGS) -Isrc/core -o $@ $(SRC_CORE) $(SRC_HOST) build/gen/core_fs.c -lm
+
+build/host32/calcforth: $(SRC_CORE) $(SRC_HOST) build/gen/core_fs.c src/core/*.h
+	@mkdir -p build/host32
+	$(CC) -m32 -msse2 -mfpmath=sse $(CFLAGS) -Isrc/core -o $@ $(SRC_CORE) $(SRC_HOST) build/gen/core_fs.c -lm
+
+host: build/host/calcforth
+host32: build/host32/calcforth
+
+# ---- host build with networking, for testing the Pico 2 W code ----
+# Uses lwIP and mbedTLS from the Pico SDK and a TAP interface (run as root).
+HN      := build/host-net
+LWIP    := $(PICO_SDK_PATH)/lib/lwip
+MBED    := $(PICO_SDK_PATH)/lib/mbedtls
+LWIP_SRC := $(wildcard $(LWIP)/src/core/*.c) $(wildcard $(LWIP)/src/core/ipv4/*.c) \
+            $(LWIP)/src/netif/ethernet.c $(LWIP)/src/apps/altcp_tls/altcp_tls_mbedtls_mem.c
+MBED_SRC := $(wildcard $(MBED)/library/*.c)
+NETINC  := -Isrc/net -I$(LWIP)/src/include -I$(LWIP)/contrib/ports/unix/port/include \
+           -I$(LWIP)/src/apps/altcp_tls -I$(MBED)/include -DMBEDTLS_CONFIG_FILE='"cf_mbedtls_config.h"'
+NETLIB_OBJ := $(patsubst $(LWIP)/%.c,$(HN)/lwip/%.o,$(LWIP_SRC)) \
+              $(patsubst $(MBED)/%.c,$(HN)/mbedtls/%.o,$(MBED_SRC)) $(HN)/altcp_tls_mbedtls.o
+NET_SRC := $(wildcard src/net/net_*.c)
+
+$(HN)/lwip/%.o: $(LWIP)/%.c src/net/lwipopts.h
+	@mkdir -p $(dir $@)
+	@$(CC) -O2 -w $(NETINC) -c $< -o $@
+$(HN)/mbedtls/%.o: $(MBED)/%.c src/net/cf_mbedtls_config.h
+	@mkdir -p $(dir $@)
+	@$(CC) -O2 -w $(NETINC) -c $< -o $@
+$(HN)/altcp_tls_mbedtls.o: $(PICO_SDK_PATH)/src/rp2_common/pico_lwip/altcp_tls_mbedtls.c
+	@mkdir -p $(dir $@)
+	@$(CC) -O2 -w $(NETINC) -c $< -o $@
+
+$(HN)/calcforth: $(SRC_CORE) $(SRC_HOST) $(NET_SRC) build/gen/core_fs.c src/core/*.h src/net/*.h $(NETLIB_OBJ)
+	@test -n "$(PICO_SDK_PATH)" || (echo "set PICO_SDK_PATH to a Pico SDK with lib/lwip and lib/mbedtls"; false)
+	$(CC) $(CFLAGS) -DCALCFORTH_NET -Isrc/core $(NETINC) -o $@ $(SRC_CORE) $(SRC_HOST) $(NET_SRC) \
+	    build/gen/core_fs.c $(NETLIB_OBJ) -lm
+
+host-net: $(HN)/calcforth
+
+# network tests on the TAP interface: needs root, python3 and openssl
+test-net: host-net
+	tests/net/run.sh $(HN)/calcforth
+
+test: host host32
+	tests/run-suite.sh build/host32/calcforth
+	tests/run-suite.sh build/host/calcforth
+
+firmware:
+	./build.sh
+
+clean:
+	rm -rf build
+
+.PHONY: all host host32 host-net test test-net firmware clean
