@@ -153,6 +153,12 @@ On the Pico 2 W about 130 KB of RAM goes to the network stack and TLS.
 standard: screen, graphics, sound, files, networking, the PicoCalc hardware,
 and the implementation details (cell size, error codes, limits).
 
+[Programming the PicoCalc in Forth](docs/book/README.md) is a tutorial book in
+22 chapters: the Forth language from the first keystroke, then the PicoCalc's
+console, graphics, keyboard, sound, files and hardware, and networking on the
+Pico 2 W, with exercises and answers. Every example in it was run through
+CalcForth, and the output it shows is the output CalcForth gave.
+
 ## Building from source
 
 You need the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.x
