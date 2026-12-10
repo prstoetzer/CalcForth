@@ -1,6 +1,6 @@
 # Programming the PicoCalc in Forth
 
-A tutorial for [CalcForth](../../README.md) 1.2.1 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
+A tutorial for [CalcForth](../../README.md) 1.2.2 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
 
 ## Contents
 
@@ -43,7 +43,7 @@ Forth is small enough to understand completely. The whole language is a dictiona
 
 ### What you need
 
-- A PicoCalc running CalcForth 1.2.1. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
+- A PicoCalc running CalcForth 1.2.2. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
 - An SD card, from Chapter 13 on, to keep your programs.
 - For Part III, a Pico 2 W and a 2.4 GHz Wi-Fi network.
 

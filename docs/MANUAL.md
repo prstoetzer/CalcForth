@@ -246,7 +246,7 @@ S" T140 O4 L4 EEFG GFED CCDE E.D8D2" PLAY
 | `POWER-OFF` | ( -- ) | switch the PicoCalc off (needs keyboard BIOS 1.4 or later) |
 | `BIOS-VERSION` | ( -- n ) | keyboard controller firmware ("BIOS") version: 16 for 1.6, 17 for 1.7; 0 for versions before 1.6, which do not report it; -1 without the controller |
 | `KEYBOARD?` `SD?` | ( -- flag ) | is the keyboard controller / an SD card present? |
-| `.KBD` | ( -- ) | how the conversation with the keyboard controller is going: whether it answers, its BIOS version, counts of requests, answers, refusals, timeouts and garbled answers, and the bus lines |
+| `.KBD` | ( -- ) | how the conversation with the keyboard controller is going: whether it answers, its BIOS version, requests and reads made and refused, the quiet times before refused and accepted transfers, the present pace, timeouts, garbled answers, and the bus lines |
 | `CPU-TEMP` | ( -- n ) | chip temperature in tenths of a degree C |
 | `CPU-MHZ` | ( -- n ) | system clock |
 | `LCD-MHZ` | ( n -- ) | LCD SPI clock; the default is the panel's rated 62.5 MHz, which an RP2350 rounds down to 37.5 MHz. Many panels also work at 75 (`75 LCD-MHZ`) |

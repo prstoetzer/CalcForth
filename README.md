@@ -216,18 +216,13 @@ releases accordingly:
   screen and keyboard work. That first contact found three problems: no readings
   from the keyboard controller's registers other than the key queue, PSRAM not
   found, and stray characters at start-up. 1.2.0 fixed them following ClockworkPi's
-  reference code, but its new keyboard bus check silenced the controller on the
-  Pico 2 W; 1.2.1 fixes that. The emulator now models the controller at the bus
-  level, including how its I2C library locks up after a bus error, and 1.2.1
-  passes there; the fixes still need confirming on real hardware. The Pico 2
+  reference code, and PSRAM is now found; but 1.2.0's new keyboard bus check
+  silenced the controller on the Pico 2 W, and CalcForth asked the controller for
+  answers faster than it can give them. 1.2.2 fixes both. The emulator now models
+  the controller at the bus level, including how its I2C library locks up after a
+  bus error and how it refuses a transfer that comes too soon, and 1.2.2 passes
+  there; the keyboard fixes still need confirming on real hardware. The Pico 2
   firmware (without Wi-Fi) has not been run.
-- The network code (Wi-Fi joining logic, TCP, UDP, DNS, ping, HTTP and HTTPS
-  with certificate checking, redirects, chunked bodies, NTP, the telnet
-  console, `WIFI-SETUP` and the network examples) was tested with the host-net
-  build, which runs the same lwIP and mbedTLS code over a TAP interface against
-  local test servers. The Pico 2 W firmware builds, but its radio driver glue
-  (`src/net/wifi_cyw43.c`, a thin layer over the Pico SDK's `cyw43_arch`) has not
-  met a real Pico 2 W yet.
 - `examples/selftest.fs` passes on the 32- and 64-bit host builds, on the
   host-net build against the test servers, and on the RP2040 firmware in the
   emulator. Run it on your PicoCalc and report any failures it lists.

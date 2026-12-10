@@ -101,7 +101,7 @@ VARIABLE ST-ASKING
 [DEFINED] ST-ASK [IF] ST-ASK ST-ASKING ! [ELSE]
    ?CR ." CalcForth self-test.  Press Y within 10 seconds to be asked"
    CR ." about the sound and screen checks; otherwise it runs unattended." CR
-   10000 ST-WAITKEY DUP [CHAR] y = SWAP [CHAR] Y = OR ST-ASKING !
+   10000 ST-WAITKEY DUP CHAR y = SWAP CHAR Y = OR ST-ASKING !
 [THEN]
 
 [DEFINED] BAUD       CONSTANT ST-PICO?     \ running on a PicoCalc

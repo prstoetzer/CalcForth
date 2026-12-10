@@ -1,6 +1,8 @@
 # Changes
 
-## 1.2.1
+## 1.2.2
+
+1.2.1 was a test build; 1.2.2 includes its fixes.
 
 Fixed:
 
@@ -17,6 +19,14 @@ Fixed:
   drivers do, and touches the bus outside the I2C block only to free a bus
   that it really finds held low: nine clock pulses, so the controller can
   finish its byte, then a STOP made without a START before it.
+- The keyboard controller refused about a third of CalcForth's requests,
+  and did not answer at all for the first seconds after start-up. It refuses
+  a transfer that starts too soon after the last one. CalcForth asked again
+  10 ms after an answer, at once after a key, and at once after a refusal;
+  it now leaves at least 16 ms between any two transfers, as ClockworkPi's
+  PicoMite does, and waits longer after a refusal. A refused read is tried
+  again on its own, so a key the controller has already taken from its
+  queue is not lost. The key queue is read about 27 times a second.
 - Each keyboard transfer now runs as the Pico SDK's own transfers do, and
   the next one starts only once the last has ended with its STOP. A
   transfer that does not end is stopped with the I2C block's own abort,
@@ -26,8 +36,14 @@ Fixed:
 New:
 
 - `.KBD` reports how the conversation with the keyboard controller is going:
-  whether it answers, its BIOS version, the number of requests, answers,
-  refusals, timeouts and garbled answers, and the state of the bus lines.
+  whether it answers, its BIOS version, requests and reads made and refused,
+  the quiet times after which transfers were refused and accepted, the
+  present pace, timeouts, garbled answers and the state of the bus lines.
+- `BIOS-VERSION` asks for the battery level first, so that an answer left
+  over from an earlier request cannot pass for "before 1.6".
+- `examples/selftest.fs` stopped at its first question ("Press Y within 10
+  seconds") with "interpreting a compile-only word" unless `ST-ASK` was
+  defined: it used `[CHAR]` outside a definition.
 - If the controller does not answer at start-up, CalcForth says to switch
   the PicoCalc off and on, which restarts it.
 

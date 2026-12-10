@@ -9,18 +9,26 @@
  * events (0xA1 Alt, 0xA2/0xA3 Shift, 0xA5 Ctrl).  Other registers
  * answer [reg, value]; 0x01 answers [0, version] from BIOS 1.6 on and
  * [0, 0] before.  The controller prepares its answer when the request's
- * STOP arrives, and ClockworkPi's own drivers (the SD boot loader,
- * PicoMite) wait 16 ms before reading it; so does CalcForth.
+ * STOP arrives.
  *
- * The controller's I2C runs on ST's HAL for the STM32F1.  After a bus
- * error -- a START or STOP where the protocol does not allow one, such as a
- * START followed at once by a STOP, or a STOP in the middle of a byte -- the
- * HAL holds its I2C block in reset, and the controller stops answering.
- * BIOS 1.6 and later restart their I2C after 2.5 s without traffic; earlier
- * BIOS versions only when the PicoCalc is switched off.  So CalcForth uses
- * the bus only through the I2C block, a whole transfer at a time, exactly as
- * the SDK's i2c_write/i2c_read do; drives the pins itself only to free a bus
- * that it finds held low; and lets a transfer finish before a reset.
+ * Pace.  The controller refuses (does not acknowledge its address) a
+ * transfer that comes too soon after the last one.  ClockworkPi's drivers
+ * leave 16 ms between transfers -- PicoMite alternates request and read
+ * every 16 ms -- and so does CalcForth, between any two transfers; after a
+ * refusal it waits longer, and comes back to 16 ms as transfers succeed.
+ * A refused read is tried again on its own: the answer stays prepared, and
+ * a key event already taken from the queue is not lost.
+ *
+ * Bus errors.  The controller's I2C runs on ST's HAL for the STM32F1.
+ * After a bus error -- a START or STOP where the protocol does not allow
+ * one, such as a START followed at once by a STOP, or a STOP in the middle
+ * of a byte -- the HAL holds its I2C block in reset, and the controller
+ * stops answering.  BIOS 1.6 and later restart their I2C after 2.5 s
+ * without traffic; earlier BIOS versions only when the PicoCalc is switched
+ * off.  So CalcForth uses the bus only through the I2C block, a whole
+ * transfer at a time, exactly as the SDK's i2c_write/i2c_read do; drives
+ * the pins itself only to free a bus that it finds held low; and lets a
+ * transfer finish before a reset.
  *
  * Transfers run in the background: the CPU starts each step and later
  * collects the reply, so polling the keyboard costs almost nothing.
@@ -50,13 +58,23 @@
 #define REG_OFF 0x0E
 #define WRITE 0x80
 
-#define SB_GAP_US 16000  /* from the end of a request to the read of its answer */
-#define SB_XFER_US 40000 /* a request or a read takes 2-4 ms at 10 kHz */
+#define SB_GAP_US 16000    /* from the end of a request to the read of its answer */
+#define SB_QUIET_US 16000  /* the least time from the end of one transfer to the start of the next */
+#define SB_QUIET_MAX 96000 /* the most, after refusals */
+#define SB_XFER_US 40000   /* a request or a read takes 2-4 ms at 10 kHz */
 
-enum { SB_IDLE, SB_WRITING, SB_GAP, SB_READING, SB_ABORTING };
+/* SB_SEND: waiting to send the request; SB_GAP: waiting to read the answer */
+enum { SB_IDLE, SB_SEND, SB_WRITING, SB_GAP, SB_READING, SB_ABORTING };
 static int state = SB_IDLE;
-static uint8_t busy_reg;
-static uint32_t t_step, t_last_poll, t_last_bat;
+static uint8_t x_reg, x_val; /* the exchange under way: request and answer */
+static bool x_has_val;
+static int x_sends, x_reads, x_max; /* attempts at each step so far, and allowed */
+static uint32_t t_step;             /* when the transfer on the wire started */
+static uint32_t t_end;              /* when the last transfer ended */
+static bool any_end;
+static uint32_t x_quiet; /* the quiet time before the transfer on the wire */
+static uint32_t quiet_us = SB_QUIET_US;
+static uint32_t t_last_poll, t_last_bat;
 static int fails;
 static bool present;
 static bool ctrl, alt, shl, shr;
@@ -64,12 +82,13 @@ static uint32_t down[8];
 static int battery = -1;
 
 /* for .KBD */
-enum { P_NONE, P_REFUSED, P_NACKED, P_TIMEOUT, P_BAD, P_HELD };
+enum { P_NONE, P_REFUSED, P_READ_REFUSED, P_NACKED, P_TIMEOUT, P_BAD, P_HELD };
 static struct {
-    uint32_t requests, answers, refused, nacked, timeouts, bad, freed;
+    uint32_t sent, sent_refused, reads, read_refused, answers, nacked, timeouts, bad, freed;
+    uint32_t ref_min, ref_max, ok_min, ok_max; /* quiet before refused / accepted transfers, us */
     uint32_t t_problem;
     int problem;
-} ks;
+} ks = {.ref_min = UINT32_MAX, .ok_min = UINT32_MAX};
 
 static void problem(int p) {
     ks.problem = p;
@@ -166,31 +185,38 @@ static void sb_begin(void) {
     hw->enable = 1;
     (void)hw->clr_intr;
     while (hw->rxflr) (void)hw->data_cmd;
+    uint32_t now = time_us_32();
+    x_quiet = any_end ? now - t_end : UINT32_MAX;
+    t_step = now;
 }
 
-/* step 1: the request (register, and a value for a write) */
-static void sb_send(uint8_t reg, bool has_val, uint8_t val) {
-    i2c_hw_t *hw = i2c_get_hw(SB_I2C);
-    sb_begin();
-    if (has_val) {
-        hw->data_cmd = reg;
-        hw->data_cmd = val | I2C_IC_DATA_CMD_STOP_BITS;
-    } else
-        hw->data_cmd = reg | I2C_IC_DATA_CMD_STOP_BITS;
-    busy_reg = reg & 0x7F;
-    ks.requests++;
-    state = SB_WRITING;
-    t_step = time_us_32();
+/* a transfer has ended, accepted or refused: note the time, adjust the pace */
+static void sb_finished(uint32_t now, bool accepted) {
+    t_end = now;
+    any_end = true;
+    if (x_quiet != UINT32_MAX) {
+        if (accepted) {
+            if (x_quiet < ks.ok_min) ks.ok_min = x_quiet;
+            if (x_quiet > ks.ok_max) ks.ok_max = x_quiet;
+        } else {
+            if (x_quiet < ks.ref_min) ks.ref_min = x_quiet;
+            if (x_quiet > ks.ref_max) ks.ref_max = x_quiet;
+        }
+    }
+    if (!accepted)
+        quiet_us = quiet_us * 3 / 2 > SB_QUIET_MAX ? SB_QUIET_MAX : quiet_us * 3 / 2;
+    else if (quiet_us > SB_QUIET_US)
+        quiet_us -= (quiet_us - SB_QUIET_US + 31) / 32;
 }
 
-/* step 3: read the two-byte answer */
-static void sb_fetch(void) {
-    i2c_hw_t *hw = i2c_get_hw(SB_I2C);
-    sb_begin();
-    hw->data_cmd = I2C_IC_DATA_CMD_CMD_BITS;
-    hw->data_cmd = I2C_IC_DATA_CMD_CMD_BITS | I2C_IC_DATA_CMD_STOP_BITS;
-    state = SB_READING;
-    t_step = time_us_32();
+/* begin an exchange: request, then read the answer; each step tried up to tries times */
+static void sb_exchange(uint8_t reg, bool has_val, uint8_t val, int tries) {
+    x_reg = reg;
+    x_has_val = has_val;
+    x_val = val;
+    x_sends = x_reads = 0;
+    x_max = tries;
+    state = SB_SEND;
 }
 
 /* Has the step's STOP gone out?  The I2C block sends one itself after a
@@ -203,34 +229,60 @@ static bool sb_ended(i2c_hw_t *hw, uint32_t now) {
     return now - t_step > 1000 && (s & I2C_IC_STATUS_TFE_BITS) && !(s & I2C_IC_STATUS_MST_ACTIVITY_BITS);
 }
 
-/* Move the transfer on: 0 = still busy, 1 = done (out filled), -1 = failed.
- * The next transfer starts only once a step has ended. */
+/* Move the exchange on: 0 = still busy, 1 = done (out filled), -1 = failed. */
 static int sb_step(uint8_t out[2]) {
     i2c_hw_t *hw = i2c_get_hw(SB_I2C);
     uint32_t now = time_us_32();
     switch (state) {
-    case SB_GAP: /* step 2: give the controller time to prepare its answer */
-        if (now - t_step >= SB_GAP_US) sb_fetch();
+    case SB_SEND:
+        if (any_end && now - t_end < quiet_us) return 0;
+        sb_begin();
+        if (x_has_val) {
+            hw->data_cmd = x_reg;
+            hw->data_cmd = x_val | I2C_IC_DATA_CMD_STOP_BITS;
+        } else
+            hw->data_cmd = x_reg | I2C_IC_DATA_CMD_STOP_BITS;
+        x_sends++;
+        ks.sent++;
+        state = SB_WRITING;
+        return 0;
+    case SB_GAP: /* give the controller time to prepare its answer */
+        if (now - t_end < (quiet_us > SB_GAP_US ? quiet_us : SB_GAP_US)) return 0;
+        sb_begin();
+        hw->data_cmd = I2C_IC_DATA_CMD_CMD_BITS;
+        hw->data_cmd = I2C_IC_DATA_CMD_CMD_BITS | I2C_IC_DATA_CMD_STOP_BITS;
+        x_reads++;
+        ks.reads++;
+        state = SB_READING;
         return 0;
     case SB_WRITING:
     case SB_READING:
         if (sb_ended(hw, now)) {
+            bool writing = state == SB_WRITING;
             if (hw->raw_intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS) {
                 uint32_t why = hw->tx_abrt_source;
                 (void)hw->clr_intr;
-                if (why & I2C_IC_TX_ABRT_SOURCE_ABRT_7B_ADDR_NOACK_BITS) {
-                    ks.refused++;
-                    problem(P_REFUSED);
-                } else {
+                sb_finished(now, false);
+                if (!(why & I2C_IC_TX_ABRT_SOURCE_ABRT_7B_ADDR_NOACK_BITS)) {
                     ks.nacked++;
                     problem(P_NACKED);
+                } else if (writing) {
+                    ks.sent_refused++;
+                    problem(P_REFUSED);
+                } else {
+                    ks.read_refused++;
+                    problem(P_READ_REFUSED);
+                }
+                if (writing ? x_sends < x_max : x_reads < x_max) { /* again, after a pause */
+                    state = writing ? SB_SEND : SB_GAP;
+                    return 0;
                 }
                 state = SB_IDLE;
                 return -1;
             }
-            if (state == SB_WRITING) {
+            sb_finished(now, true);
+            if (writing) {
                 state = SB_GAP;
-                t_step = now;
                 return 0;
             }
             state = SB_IDLE;
@@ -256,6 +308,7 @@ static int sb_step(uint8_t out[2]) {
         if ((hw->raw_intr_stat & (I2C_IC_RAW_INTR_STAT_STOP_DET_BITS | I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS)) ||
             now - t_step > SB_XFER_US) {
             sb_restart();
+            sb_finished(time_us_32(), false);
             state = SB_IDLE;
             return -1;
         }
@@ -296,7 +349,7 @@ static bool known_code(uint8_t c) {
            c == 0xC1 || (c >= 0xD0 && c <= 0xD7 && c != 0xD3);
 }
 
-/* 1 = a key event (more may be waiting), 0 = the queue is empty, -1 = garbled */
+/* 1 = a key event, 0 = the queue is empty, -1 = garbled */
 static int key_event(uint8_t st, uint8_t code) {
     if (st == 0 && code == 0) return 0;
     if (st < 1 || st > 3 || !known_code(code)) return -1;
@@ -330,24 +383,21 @@ static int key_event(uint8_t st, uint8_t code) {
     return 1;
 }
 
-/* what a background transfer brought back; true if another should follow at once */
-static bool sb_result(int res, const uint8_t r[2]) {
+/* what a background exchange brought back */
+static void sb_result(int res, const uint8_t r[2]) {
     t_last_poll = time_us_32();
     if (res < 0) {
         if (++fails > 5) present = false;
-        return false;
+        return;
     }
     fails = 0;
     present = true;
-    if (busy_reg == REG_FIF) {
-        int e = key_event(r[0], r[1]);
-        if (e < 0) {
+    if (x_reg == REG_FIF) {
+        if (key_event(r[0], r[1]) < 0) {
             ks.bad++;
             problem(P_BAD);
         }
-        return e > 0; /* more events may be waiting */
-    }
-    if (busy_reg == REG_BAT) {
+    } else if (x_reg == REG_BAT) {
         if (r[0] == REG_BAT)
             battery = r[1];
         else {
@@ -355,27 +405,28 @@ static bool sb_result(int res, const uint8_t r[2]) {
             problem(P_BAD);
         }
     }
-    return false;
 }
 
+/* Keep one exchange going: the next starts as soon as the pace allows, so
+ * the key queue is read about 27 times a second; every half second while
+ * the controller does not answer. */
 void kbd_service(void) {
     uint8_t r[2];
     if (state != SB_IDLE) {
         int res = sb_step(r);
-        if (res != 0 && sb_result(res, r)) sb_send(REG_FIF, false, 0);
+        if (res != 0) sb_result(res, r);
         return;
     }
     uint32_t now = time_us_32();
-    uint32_t interval = present ? 10000 : 500000;
+    if (!present && now - t_last_poll < 500000) return;
     if (present && now - t_last_bat > 30000000) {
         t_last_bat = now;
-        sb_send(REG_BAT, false, 0);
-        return;
-    }
-    if (now - t_last_poll >= interval) sb_send(REG_FIF, false, 0);
+        sb_exchange(REG_BAT, false, 0, 2);
+    } else
+        sb_exchange(REG_FIF, false, 0, 2);
 }
 
-/* finish whatever is in flight, processing its result */
+/* finish whatever is under way, processing its result */
 static void sb_drain(void) {
     uint8_t r[2];
     while (state != SB_IDLE) {
@@ -392,7 +443,7 @@ static int sb_blocking(uint8_t reg, bool has_val, uint8_t val) {
     uint8_t want = (reg & 0x7F) == REG_VER ? 0 : (reg & 0x7F);
     for (int tries = 0; tries < 3; tries++) {
         sb_drain();
-        sb_send(reg, has_val, val);
+        sb_exchange(reg, has_val, val, 3);
         while ((res = sb_step(r)) == 0) tight_loop_contents();
         t_last_poll = time_us_32();
         if (res < 0) {
@@ -435,8 +486,7 @@ bool kbd_wait(uint32_t ms) {
             fails = 0;
             present = true;
             battery = b;
-        } else
-            sleep_ms(20);
+        }
     }
     return present;
 }
@@ -479,9 +529,13 @@ bool hal_power_off(int delay_s) {
     return true;
 }
 
-/* 16 for BIOS 1.6, 17 for 1.7 ...; 0 from BIOS versions before 1.6, which do not say */
+/* 16 for BIOS 1.6, 17 for 1.7 ...; 0 from BIOS versions before 1.6, which
+ * do not say.  The battery is asked for first, so that an answer left over
+ * from an earlier request ([0x0B, level]) cannot pass for "before 1.6"
+ * ([0, 0]): it would be taken as garbled and asked for again. */
 int hal_bios_version(void) {
     if (!present) return -1;
+    sb_read_reg(REG_BAT);
     int v = sb_read_reg(REG_VER);
     return v < 0 ? -1 : (v >> 4) * 10 + (v & 15);
 }
@@ -492,41 +546,52 @@ bool hal_key_down(int code) {
     return (down[(code >> 5) & 7] >> (code & 31)) & 1;
 }
 
+static void line(const char *s) {
+    forth_puts(s);
+    forth_cr();
+}
+
 /* .KBD: how the conversation with the controller is going */
 void kbd_report(void) {
-    static const char *const what[] = {"none", "request refused", "byte not acknowledged", "no answer in time",
-                                       "garbled answer", "bus held low"};
-    char b[96];
+    static const char *const what[] = {"none", "request refused", "read refused", "byte not acknowledged",
+                                       "no answer in time", "garbled answer", "bus held low"};
+    char b[100];
     if (vm.out_col) forth_cr();
     int v = present ? hal_bios_version() : -1;
     if (!present)
-        forth_puts("Keyboard controller: not answering");
+        line("Keyboard controller: not answering");
     else if (v > 0) {
         snprintf(b, sizeof b, "Keyboard controller: answering, BIOS %d.%d", v / 10, v % 10);
-        forth_puts(b);
+        line(b);
     } else
-        forth_puts("Keyboard controller: answering, BIOS before 1.6");
-    forth_cr();
-    snprintf(b, sizeof b, "%lu requests, %lu answers, %lu refused",
-             (unsigned long)ks.requests, (unsigned long)ks.answers, (unsigned long)ks.refused);
-    forth_puts(b);
-    forth_cr();
+        line("Keyboard controller: answering, BIOS before 1.6");
+    snprintf(b, sizeof b, "Requests: %lu sent, %lu refused", (unsigned long)ks.sent, (unsigned long)ks.sent_refused);
+    line(b);
+    snprintf(b, sizeof b, "Reads: %lu made, %lu refused, %lu answers", (unsigned long)ks.reads,
+             (unsigned long)ks.read_refused, (unsigned long)ks.answers);
+    line(b);
+    if (ks.ref_min != UINT32_MAX) {
+        snprintf(b, sizeof b, "Refused after %lu-%lu ms of quiet", (unsigned long)(ks.ref_min / 1000),
+                 (unsigned long)(ks.ref_max / 1000));
+        line(b);
+    }
+    if (ks.ok_min != UINT32_MAX) {
+        snprintf(b, sizeof b, "Accepted after %lu-%lu ms of quiet", (unsigned long)(ks.ok_min / 1000),
+                 (unsigned long)(ks.ok_max / 1000));
+        line(b);
+    }
+    snprintf(b, sizeof b, "Now %lu ms between transfers", (unsigned long)(quiet_us / 1000));
+    line(b);
     snprintf(b, sizeof b, "%lu unacknowledged, %lu timeouts, %lu garbled", (unsigned long)ks.nacked,
              (unsigned long)ks.timeouts, (unsigned long)ks.bad);
-    forth_puts(b);
-    forth_cr();
+    line(b);
     snprintf(b, sizeof b, "Bus freed %lu times; SDA %s, SCL %s", (unsigned long)ks.freed,
              gpio_get(SB_SDA) ? "high" : "low", gpio_get(SB_SCL) ? "high" : "low");
-    forth_puts(b);
-    forth_cr();
+    line(b);
     if (ks.problem) {
         snprintf(b, sizeof b, "Last problem: %s, %lu s ago", what[ks.problem],
                  (unsigned long)((time_us_32() - ks.t_problem) / 1000000u));
-        forth_puts(b);
-        forth_cr();
+        line(b);
     }
-    if (!present) {
-        forth_puts("Switch the PicoCalc off and on to restart it.");
-        forth_cr();
-    }
+    if (!present) line("Switch the PicoCalc off and on to restart it.");
 }
