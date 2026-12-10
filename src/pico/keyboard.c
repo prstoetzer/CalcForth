@@ -12,12 +12,16 @@
  * STOP arrives.
  *
  * Pace.  The controller refuses (does not acknowledge its address) a
- * transfer that comes too soon after the last one.  ClockworkPi's drivers
- * leave 16 ms between transfers -- PicoMite alternates request and read
- * every 16 ms -- and so does CalcForth, between any two transfers; after a
- * refusal it waits longer, and comes back to 16 ms as transfers succeed.
- * A refused read is tried again on its own: the answer stays prepared, and
- * a key event already taken from the queue is not lost.
+ * request that comes too soon after the last transfer.  ClockworkPi's
+ * drivers leave 16 ms between transfers -- PicoMite alternates request and
+ * read every 16 ms -- and so does CalcForth, between any two transfers;
+ * after a refused request it waits longer, up to 48 ms, and comes back to
+ * 16 ms as transfers succeed.  The controller also refuses a read now and
+ * then (about one in thirty on a PicoCalc with BIOS 1.4), however long the
+ * pause before it.  Such a read is tried again on its own, up to six times,
+ * without slowing the pace: the answer stays prepared -- the STM32 Arduino
+ * core hands any request not yet processed to the BIOS before it prepares
+ * the answer -- so a key event already taken from the queue is not lost.
  *
  * Bus errors.  The controller's I2C runs on ST's HAL for the STM32F1.
  * After a bus error -- a START or STOP where the protocol does not allow
@@ -60,7 +64,8 @@
 
 #define SB_GAP_US 16000    /* from the end of a request to the read of its answer */
 #define SB_QUIET_US 16000  /* the least time from the end of one transfer to the start of the next */
-#define SB_QUIET_MAX 96000 /* the most, after refusals */
+#define SB_QUIET_MAX 48000 /* the most, after refused requests */
+#define SB_READ_TRIES 6    /* attempts at reading one answer */
 #define SB_XFER_US 40000   /* a request or a read takes 2-4 ms at 10 kHz */
 
 /* SB_SEND: waiting to send the request; SB_GAP: waiting to read the answer */
@@ -68,7 +73,7 @@ enum { SB_IDLE, SB_SEND, SB_WRITING, SB_GAP, SB_READING, SB_ABORTING };
 static int state = SB_IDLE;
 static uint8_t x_reg, x_val; /* the exchange under way: request and answer */
 static bool x_has_val;
-static int x_sends, x_reads, x_max; /* attempts at each step so far, and allowed */
+static int x_sends, x_reads, x_max; /* attempts so far, and requests allowed */
 static uint32_t t_step;             /* when the transfer on the wire started */
 static uint32_t t_end;              /* when the last transfer ended */
 static bool any_end;
@@ -191,7 +196,7 @@ static void sb_begin(void) {
 }
 
 /* a transfer has ended, accepted or refused: note the time, adjust the pace */
-static void sb_finished(uint32_t now, bool accepted) {
+static void sb_finished(uint32_t now, bool accepted, bool request) {
     t_end = now;
     any_end = true;
     if (x_quiet != UINT32_MAX) {
@@ -203,13 +208,13 @@ static void sb_finished(uint32_t now, bool accepted) {
             if (x_quiet > ks.ref_max) ks.ref_max = x_quiet;
         }
     }
-    if (!accepted)
+    if (!accepted && request)
         quiet_us = quiet_us * 3 / 2 > SB_QUIET_MAX ? SB_QUIET_MAX : quiet_us * 3 / 2;
-    else if (quiet_us > SB_QUIET_US)
-        quiet_us -= (quiet_us - SB_QUIET_US + 31) / 32;
+    else if (accepted && quiet_us > SB_QUIET_US)
+        quiet_us = SB_QUIET_US + (quiet_us - SB_QUIET_US) / 2;
 }
 
-/* begin an exchange: request, then read the answer; each step tried up to tries times */
+/* begin an exchange: the request (tried up to tries times), then its answer */
 static void sb_exchange(uint8_t reg, bool has_val, uint8_t val, int tries) {
     x_reg = reg;
     x_has_val = has_val;
@@ -262,7 +267,7 @@ static int sb_step(uint8_t out[2]) {
             if (hw->raw_intr_stat & I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS) {
                 uint32_t why = hw->tx_abrt_source;
                 (void)hw->clr_intr;
-                sb_finished(now, false);
+                sb_finished(now, false, writing);
                 if (!(why & I2C_IC_TX_ABRT_SOURCE_ABRT_7B_ADDR_NOACK_BITS)) {
                     ks.nacked++;
                     problem(P_NACKED);
@@ -273,14 +278,14 @@ static int sb_step(uint8_t out[2]) {
                     ks.read_refused++;
                     problem(P_READ_REFUSED);
                 }
-                if (writing ? x_sends < x_max : x_reads < x_max) { /* again, after a pause */
+                if (writing ? x_sends < x_max : x_reads < SB_READ_TRIES) { /* again, after a pause */
                     state = writing ? SB_SEND : SB_GAP;
                     return 0;
                 }
                 state = SB_IDLE;
                 return -1;
             }
-            sb_finished(now, true);
+            sb_finished(now, true, writing);
             if (writing) {
                 state = SB_GAP;
                 return 0;
@@ -308,7 +313,7 @@ static int sb_step(uint8_t out[2]) {
         if ((hw->raw_intr_stat & (I2C_IC_RAW_INTR_STAT_STOP_DET_BITS | I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS)) ||
             now - t_step > SB_XFER_US) {
             sb_restart();
-            sb_finished(time_us_32(), false);
+            sb_finished(time_us_32(), false, true);
             state = SB_IDLE;
             return -1;
         }

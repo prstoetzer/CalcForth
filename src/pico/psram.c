@@ -37,13 +37,34 @@ static uint32_t pio_div;
 static uint8_t id_raw[4];   /* what Read ID returned, for .PSRAM */
 static uint8_t id[2];       /* the ID bytes at the measured delay */
 static const char *why = "not probed";
+static bool stalled;        /* a transfer timed out: the PIO stopped */
+
+/* A transfer takes about 6 us (much longer in an emulator, whose PIO is
+ * slow).  If one runs past this, the state machine has stopped: rather than
+ * wait for ever with interrupts off, give up on the PSRAM. */
+#define XFER_TIMEOUT_US 100000
+
+static void stall(void) {
+    stalled = true;
+    pio_sm_set_enabled(pio, (uint)sm, false);
+    pio_sm_clear_fifos(pio, (uint)sm);
+    pio_sm_restart(pio, (uint)sm);
+    pio_sm_set_pins_with_mask(pio, (uint)sm, 1u << PIN_CS, 1u << PIN_CS); /* CS high */
+    psram_bytes = 0;
+    why = "it stopped answering (a transfer timed out)";
+}
 
 /* Write ntx bytes, then read nrx bytes, with CS low throughout.  Interrupts
  * are off so the PIO never waits with CS low. */
 static void xfer(const uint8_t *tx, int ntx, uint8_t *rx, int nrx) {
+    if (stalled) {
+        if (nrx) memset(rx, 0xFF, (size_t)nrx);
+        return;
+    }
     int out = 0, in = 0;
     int total_tx = ntx + 2;
     uint8_t hdr[2] = {(uint8_t)(ntx * 8), (uint8_t)(nrx * 8)};
+    uint32_t t0 = time_us_32();
     uint32_t irq = save_and_disable_interrupts();
     while (out < total_tx || in < nrx) {
         if (out < total_tx && !pio_sm_is_tx_fifo_full(pio, sm)) {
@@ -51,9 +72,18 @@ static void xfer(const uint8_t *tx, int ntx, uint8_t *rx, int nrx) {
             out++;
         }
         if (in < nrx && !pio_sm_is_rx_fifo_empty(pio, sm)) rx[in++] = (uint8_t)pio->rxf[sm];
+        if (time_us_32() - t0 > XFER_TIMEOUT_US) {
+            stall();
+            while (in < nrx) rx[in++] = 0xFF;
+            break;
+        }
     }
-    if (nrx == 0) { /* let a write finish clocking out before CS rises */
-        while (!pio_sm_is_tx_fifo_empty(pio, sm)) tight_loop_contents();
+    if (nrx == 0 && !stalled) { /* let a write finish clocking out before CS rises */
+        while (!pio_sm_is_tx_fifo_empty(pio, sm))
+            if (time_us_32() - t0 > XFER_TIMEOUT_US) {
+                stall();
+                break;
+            }
         busy_wait_us_32(1);
     }
     restore_interrupts(irq);

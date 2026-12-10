@@ -218,9 +218,9 @@ releases accordingly:
   found, and stray characters at start-up. 1.2.0 fixed them following ClockworkPi's
   reference code, and PSRAM is now found; but 1.2.0's new keyboard bus check
   silenced the controller on the Pico 2 W, and CalcForth asked the controller for
-  answers faster than it can give them. 1.2.2 fixes both. The emulator now models
+  answers faster than it can give them. 1.2.3 fixes both. The emulator now models
   the controller at the bus level, including how its I2C library locks up after a
-  bus error and how it refuses a transfer that comes too soon, and 1.2.2 passes
+  bus error and how it refuses a transfer that comes too soon, and 1.2.3 passes
   there; the keyboard fixes still need confirming on real hardware. The Pico 2
   firmware (without Wi-Fi) has not been run.
 - `examples/selftest.fs` passes on the 32- and 64-bit host builds, on the

@@ -1,8 +1,8 @@
 # Changes
 
-## 1.2.2
+## 1.2.3
 
-1.2.1 was a test build; 1.2.2 includes its fixes.
+1.2.1 and 1.2.2 were test builds; 1.2.3 includes their fixes.
 
 Fixed:
 
@@ -24,9 +24,11 @@ Fixed:
   a transfer that starts too soon after the last one. CalcForth asked again
   10 ms after an answer, at once after a key, and at once after a refusal;
   it now leaves at least 16 ms between any two transfers, as ClockworkPi's
-  PicoMite does, and waits longer after a refusal. A refused read is tried
-  again on its own, so a key the controller has already taken from its
-  queue is not lost. The key queue is read about 27 times a second.
+  PicoMite does, and up to 48 ms after a refused request. The controller
+  also refuses about one read in thirty, however long the pause before it;
+  such a read is tried again on its own, up to six times, without slowing
+  the pace, so a key the controller has already taken from its queue is
+  not lost. The key queue is read about 27 times a second.
 - Each keyboard transfer now runs as the Pico SDK's own transfers do, and
   the next one starts only once the last has ended with its STOP. A
   transfer that does not end is stopped with the I2C block's own abort,
@@ -39,6 +41,10 @@ New:
   whether it answers, its BIOS version, requests and reads made and refused,
   the quiet times after which transfers were refused and accepted, the
   present pace, timeouts, garbled answers and the state of the bus lines.
+- A PSRAM transfer runs with interrupts off. If the PSRAM's state machine
+  ever stopped, CalcForth would wait for it for ever and freeze solid. A
+  transfer that takes longer than 100 ms (it normally takes about 6 us) now
+  switches PSRAM off instead, and `.PSRAM` says why.
 - `BIOS-VERSION` asks for the battery level first, so that an answer left
   over from an earlier request cannot pass for "before 1.6".
 - `examples/selftest.fs` stopped at its first question ("Press Y within 10
