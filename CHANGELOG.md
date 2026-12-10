@@ -1,12 +1,19 @@
 # Changes
 
-## Unreleased
+## 1.2.4
+
+1.2.4 adds words for reading directories, and is the first release with
+the apps: a menu of programs on the SD card, and a library of words for
+programs of your own.
 
 New:
 
 - `DIR-OPEN`, `DIR-READ`, `DIR-INFO` and `DIR-CLOSE` read a directory's
   names, sizes and dates from a program, as `READ-LINE` reads a file's
-  lines (docs/MANUAL.md, section 6). The Files program uses them.
+  lines (docs/MANUAL.md, section 6). The Files program uses them, the
+  self-test checks them, and the book's Chapter 13 shows them at work,
+  with two new exercises.
+- The book's last appendix introduces the apps.
 - `make book` typesets the tutorial book as a PDF, with contents, page
   references between the exercises and the answers, and highlighted
   listings (docs/book/pdf).

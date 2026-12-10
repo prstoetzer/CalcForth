@@ -308,12 +308,16 @@ lines of a file. Up to three directories can be open at once.
 | `DIR-INFO` | ( dirid -- ud time flag ) | the entry just read: its size, when it was last changed (FAT's date and time: year − 1980, month and day in the top 16 bits, hours, minutes and seconds / 2 below; 0 if not known), and true for a directory |
 | `DIR-CLOSE` | ( dirid -- ior ) | close it |
 
+The iors are those of the file words: −38 for a directory that is not
+there, −300 with no card, −69 when three are open already, and −70 or −62
+for a dirid that is not open.
+
 ```forth
-CREATE NAME 64 ALLOT
+CREATE NAME-BUF 64 ALLOT
 : FILES ( -- )   \ the names in the current directory, with their sizes
   S" " DIR-OPEN THROW >R
-  BEGIN NAME 64 R@ DIR-READ THROW WHILE
-    NAME SWAP TYPE SPACE  R@ DIR-INFO IF ." (dir)" 2DROP DROP ELSE DROP D. THEN CR
+  BEGIN NAME-BUF 64 R@ DIR-READ THROW WHILE
+    NAME-BUF SWAP TYPE SPACE  R@ DIR-INFO IF ." (dir)" 2DROP DROP ELSE DROP D. THEN CR
   REPEAT DROP
   R> DIR-CLOSE THROW ;
 ```

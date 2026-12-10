@@ -637,6 +637,20 @@ T{ S" MV st-cp.fs st-mv.fs" EVALUATE S" st-mv.fs" FILE-EXISTS? S" st-cp.fs" FILE
 T{ S" RM st-mv.fs" EVALUATE S" st-mv.fs" FILE-EXISTS? -> FALSE }T
 T{ S" CAT st-inc.fs" ' EVALUATE ST-PRINTS S" LS" ' EVALUATE ST-PRINTS S" DIR" ' EVALUATE ST-PRINTS ' DF ST-PRINTS -> TRUE TRUE TRUE TRUE }T
 T{ S" MKDIR st-sub" EVALUATE S" CD st-sub" EVALUATE S" CD .." EVALUATE S" RMDIR st-sub" EVALUATE -> }T
+\ reading a directory: st-tmp holds st-inc.fs (14 bytes) alone now
+0 VALUE ST-DID
+: ST-DIRS ( -- ndirs nfiles )   \ what the current directory holds
+   0 0  S" " DIR-OPEN THROW >R
+   BEGIN PAD 80 R@ DIR-READ THROW NIP WHILE
+      R@ DIR-INFO NIP NIP NIP IF SWAP 1+ SWAP ELSE 1+ THEN
+   REPEAT  R> DIR-CLOSE THROW ;
+T{ S" " DIR-OPEN SWAP TO ST-DID -> 0 }T
+T{ PAD 80 ST-DID DIR-READ ROT PAD SWAP S" st-inc.fs" COMPARE -> TRUE 0 0 }T
+T{ ST-DID DIR-INFO NIP -> 14 0 FALSE }T
+T{ PAD 80 ST-DID DIR-READ -> 0 FALSE 0 }T
+T{ ST-DID DIR-CLOSE ST-DID DIR-CLOSE 0<> -> 0 TRUE }T
+T{ S" MKDIR st-sub" EVALUATE ST-DIRS S" RMDIR st-sub" EVALUATE -> 1 1 }T
+T{ S" no-such-dir" DIR-OPEN NIP 0<> -> TRUE }T
 
 S" blocks" ST-GROUP
 T{ S" USE st.fb" EVALUATE 1 BLOCK 1024 BLANK S" BLK @ TO ST-BLKB 7 TO ST-BLKV" 1 BLOCK SWAP MOVE UPDATE FLUSH -> }T

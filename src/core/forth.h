@@ -13,7 +13,7 @@
 #include <setjmp.h>
 #include <string.h>
 
-#define CALCFORTH_VERSION "1.2.3"
+#define CALCFORTH_VERSION "1.2.4"
 
 /* ------------------------------------------------------------------ */
 /* Cell types                                                          */

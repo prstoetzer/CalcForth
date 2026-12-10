@@ -1,6 +1,6 @@
 # Programming the PicoCalc in Forth
 
-A tutorial for [CalcForth](../../README.md) 1.2.3 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
+A tutorial for [CalcForth](../../README.md) 1.2.4 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
 
 ## Contents
 
@@ -43,7 +43,7 @@ Forth is small enough to understand completely. The whole language is a dictiona
 
 ### What you need
 
-- A PicoCalc running CalcForth 1.2.3. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
+- A PicoCalc running CalcForth 1.2.4. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
 - An SD card, from Chapter 13 on, to keep your programs.
 - For Part III, a Pico 2 W and a 2.4 GHz Wi-Fi network.
 
@@ -2114,6 +2114,43 @@ The file id waits on the return stack while the loop runs. That is safe in a `BE
 S" nothere.txt" SHOW-FILE   \ → non-existent file
 ```
 
+### Reading a directory
+
+`LS` lists a directory for you to read. A program that needs the names itself, to offer a list of files to choose from or to find every `.fs` file, reads the directory one entry at a time with four words that came in CalcForth 1.2.4, much as `READ-LINE` reads a file one line at a time:
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `DIR-OPEN` | ( c-addr u -- dirid ior ) | open a directory; an empty name means the current one |
+| `DIR-READ` | ( c-addr u1 dirid -- u2 flag ior ) | the next name, into a buffer of u1 characters; flag is false when there are no more |
+| `DIR-INFO` | ( dirid -- ud time flag ) | the entry just read: its size in bytes, when it last changed, and true if it is a directory |
+| `DIR-CLOSE` | ( dirid -- ior ) | close it |
+
+The names come in the order the card keeps them, which is usually the order they were made rather than the alphabet, and `.` and `..` are left out. Up to three directories can be open at once. This word counts the files in a directory and adds up their sizes, passing over the directories inside it. `DIR-READ`'s length is not needed, so `NIP` drops it:
+
+```forth
+CREATE NAME-BUF 64 ALLOT
+: DU ( c-addr u -- )   \ how many files a directory holds, and their bytes
+   DIR-OPEN THROW >R  0 0.
+   BEGIN NAME-BUF 64 R@ DIR-READ THROW NIP WHILE
+      R@ DIR-INFO IF 2DROP DROP ELSE DROP D+ ROT 1+ -ROT THEN
+   REPEAT
+   R> DIR-CLOSE THROW
+   ROT . ." files, " D. ." bytes" ;
+```
+
+The count waits under the total, a double number, and `ROT 1+ -ROT` reaches past the total to add one to it. To try `DU`, make a directory with two small files in it. `WRITE-LINE` ends a line with a line feed, so `Hello` takes six bytes:
+
+```forth
+MKDIR demo
+: NEW-FILE ( c-addr u -- )   \ a file with one line in it
+   W/O CREATE-FILE THROW >R
+   S" Hello" R@ WRITE-LINE THROW  R> CLOSE-FILE THROW ;
+S" demo/one.txt" NEW-FILE  S" demo/two.txt" NEW-FILE
+S" demo" DU                   \ → 2 files, 12 bytes
+```
+
+A directory that is not there stops `DIR-OPEN` with `non-existent file`, as `OPEN-FILE` does. The time `DIR-INFO` gives is the one the card's FAT file system keeps, with the date in the top 16 bits and the time of day in the bottom 16; Exercise 6 takes it apart. The Files program among CalcForth's apps (Appendix C) is built on these words.
+
 ### Blocks
 
 Before Forth systems had files, they kept programs in *blocks*: numbered pages of 1024 characters, 16 lines of 64. CalcForth keeps them in a file, `blocks.fb` in the current directory (`USE name` picks another), and has the standard block words: `BLOCK`, `BUFFER`, `UPDATE`, `FLUSH`, `LIST`, `LOAD` and `THRU`. They are there for old programs and for those who like them; for new work, ordinary files and the editor are easier.
@@ -2125,6 +2162,8 @@ Before Forth systems had files, they kept programs in *blocks*: numbered pages o
 3. Write `LOG ( c-addr u -- )` that adds a line to the end of a file called `log.txt`, creating the file if it does not exist. (Hint: `FILE-SIZE` and `REPOSITION-FILE` move to the end.)
 4. Write `HEAD ( c-addr u n -- )` that prints the first n lines of a file.
 5. Add a line to your `autoexec.fs` that shows how much memory is free at start-up.
+6. Write `.FAT-DATE ( time -- )` that prints the date in a time from `DIR-INFO` as `2026-12-10`. The date is the top 16 bits: the year since 1980 in the top 7 of them, then the month in 4 and the day in 5.
+7. Write `FS-FILES ( c-addr u -- )` that prints the names of the files in a directory that end in `.fs`.
 
 ## 14. The console
 
@@ -3527,6 +3566,7 @@ This appendix gathers the words of this book in one place, by subject, with the 
 | Shell | `LS` `DIR` `CD` `PWD` `MKDIR` `RMDIR` `RM` `MV` `CP` `CAT` `DF` | 13 |
 | Loading and editing | `INCLUDE` `INCLUDED` `REQUIRE` `EDIT` `ED` | 13 |
 | Files | `OPEN-FILE` `CREATE-FILE` `CLOSE-FILE` `READ-LINE` `WRITE-LINE` `READ-FILE` `WRITE-FILE` `FILE-SIZE` `REPOSITION-FILE` `DELETE-FILE` `RENAME-FILE` `FILE-EXISTS?` `R/O` `W/O` `R/W` | 13 |
+| Directories | `DIR-OPEN` `DIR-READ` `DIR-INFO` `DIR-CLOSE` | 13 |
 | Blocks | `BLOCK` `BUFFER` `UPDATE` `FLUSH` `LIST` `LOAD` `THRU` `USE` | 13 |
 | Console | `FONT` `COLS` `ROWS` `CHAR-SIZE` `AT-XY` `AT-XY?` `?CR` `INK` `PAPER` `PALETTE!` `PALETTE@` `CURSOR-ON` `CURSOR-OFF` `STATUS-ON` `STATUS-OFF` `STATUS-UPDATE` `REDRAW` `DISPLAY` `OUT` | 14 |
 | Graphics | `RGB` `COLOR` `COLOR@` `PLOT` `PIXEL` `PIXEL@` `LINE` `RECT` `FILL-RECT` `CIRCLE` `FILL-CIRCLE` `ELLIPSE` `FILL-ELLIPSE` `TRIANGLE` `FILL-TRIANGLE` `FILL-SCREEN` `BLIT` `GTEXT` `GTEXT-BG` | 15 |
@@ -4198,6 +4238,34 @@ S" scores.txt" 1 HEAD         \ → Ada 120
 
 **5.** Add a line with `.FREE` to `autoexec.fs`.
 
+**6.** Shift the date down to the bottom, then take the year, the month and the day out of it with `RSHIFT` and `AND`. Pictured numeric output gives the month and day their leading zeros:
+
+```forth
+: 2DIGITS ( n -- ) 0 <# # # #> TYPE ;
+: .FAT-DATE ( time -- )
+   16 RSHIFT  DUP 9 RSHIFT 1980 + 0 .R  [CHAR] - EMIT
+   DUP 5 RSHIFT 15 AND 2DIGITS  [CHAR] - EMIT  31 AND 2DIGITS ;
+$5D8A 16 LSHIFT .FAT-DATE      \ → 2026-12-10
+```
+
+`$5D8A` is 46 × 512 + 12 × 32 + 10: the year 1980 + 46, the 12th month, the 10th day.
+
+**7.** Read the names as `DU` does, and print those that end in `.fs`. A name shorter than three characters cannot:
+
+```forth
+\ Needs NAME-BUF, NEW-FILE and demo from the chapter
+: FS? ( c-addr u -- flag )   \ does a name end in .fs?
+   DUP 3 < IF 2DROP FALSE EXIT THEN  + 3 - 3 S" .fs" COMPARE 0= ;
+: FS-FILES ( c-addr u -- )
+   DIR-OPEN THROW >R
+   BEGIN NAME-BUF 64 R@ DIR-READ THROW WHILE
+      NAME-BUF SWAP 2DUP FS? IF CR TYPE ELSE 2DROP THEN
+   REPEAT DROP
+   R> DIR-CLOSE THROW ;
+S" demo/three.fs" NEW-FILE
+S" demo" FS-FILES             \ → three.fs
+```
+
 ### Chapter 14
 
 **1.** Half the spare columns go on the left:
@@ -4655,6 +4723,20 @@ Reading other people's programs is one of the quickest ways to learn a language,
 | `weather.fs` | the current weather from Open-Meteo | `WEATHER` | 21 |
 | `webserver.fs` | a web server with a form that writes on the screen | `SERVE` | 21 |
 | `term.fs` | a terminal for telnet servers | `S" host" 23 TERM` | 20 |
+
+### Read the apps
+
+The download also has an `apps` folder: bigger programs, with a menu to start them from, and a library of words to build programs of your own on. Copy the whole folder into `/forth` on the SD card, so that the card has `/forth/apps/menu.fs`, and start the menu:
+
+```forth
+\ Needs the apps folder in /forth on the SD card
+INCLUDE apps/menu.fs
+MENU
+```
+
+Its home screen has a tile for each kind of program: SatTrack for amateur satellites; radio programs such as a logbook and a DX cluster; calculators and tools; programs for the Internet on a Pico 2 W; a text editor, a spreadsheet, a calendar and a to-do list; Files, for the folders and files on the card; a world clock, an atlas and a star chart; and games, from Snake to chess. P makes the PicoCalc start with the menu. Each program is loaded from the card when you choose it and forgotten when it ends, using `MARKER` (Chapter 4), which is how they all fit, even on a Pico.
+
+The programs are a good next step after the examples. They are longer, but they are built in the way this book describes, from small words with stack comments, and the first lines of each file say what it is for and how to run it on its own. The library, in `apps/lib`, has words for screens and menus, dates and time zones, the Sun and the Moon, maps, JSON and the web, among others; its README describes them, with a first program to try.
 
 ### Keep the manual at hand
 

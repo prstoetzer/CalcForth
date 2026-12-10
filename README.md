@@ -251,6 +251,12 @@ releases accordingly:
 - `examples/selftest.fs` passes on the 32- and 64-bit host builds, on the
   host-net build against the test servers, and on the RP2040 firmware in the
   emulator. Run it on your PicoCalc and report any failures it lists.
+- The apps were written and tested on the host builds, which keep a copy of
+  the PicoCalc's screen to take screenshots from, and their memory use was
+  checked against each board's dictionary; they have not yet been run on a
+  PicoCalc. 1.2.4's
+  directory words are tested on the host builds; the emulator has no SD
+  card.
 
 ## Licence
 
