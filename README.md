@@ -112,17 +112,24 @@ The `examples` folder has programs to copy to the SD card (for example to `/fort
 
 Load one with `INCLUDE mandel.fs`.
 
-The `apps` folder has larger programs, and a library of words for programs
-of your own ([apps](apps/README.md)):
+The `apps` folder has larger programs, a menu to run them from, and a
+library of words for programs of your own ([apps](apps/README.md)). Copy it
+into `/forth` on the SD card, then `INCLUDE apps/menu.fs` and `MENU`:
 
-| App | What it does |
+| | What is there |
 |---|---|
 | [SatTrack](apps/sattrack/README.md) | tracks amateur satellites from AMSAT's orbital data: where a satellite is and where to point an antenna, its passes, Doppler-corrected frequencies, what is in the sky, and a map with its footprint; your location as a Maidenhead grid square |
+| [Tools](apps/tools/README.md) | scientific and programmer's calculators, graphs, ASCII and Unicode tables, Ohm's law, resistors, reactance, coils, antennas, SWR, L networks, power and dB, radio paths, HF propagation (MINIMUF, with solar data from NOAA), locators, and a Morse code trainer |
+| [Games](apps/games/README.md) | Snake, Breakout, Lander, Blocks, 2048, Mines, Code breaker, Reversi, Klondike, Blackjack and Hangman |
+| [Internet](apps/net/README.md) | on a Pico 2 W: the weather, news feeds, stock prices, Wikipedia and a web browser for text |
+| [Office](apps/office/README.md) | a text editor and a spreadsheet |
+| [World](apps/world/README.md) | a world clock with the night side on a map, and an atlas of the countries with their capitals and facts |
 
-The [library](apps/lib/README.md) has words for dates and times, the Sun
-and the Moon, satellite orbits (SGP4 and SDP4), AMSAT GP and TLE data,
-passes and Doppler shift, Maidenhead grid squares, a world map, and numbers
-as text. Copy the `apps` folder into `/forth` on the SD card to use them.
+The [library](apps/lib/README.md) has words for dates, times and time
+zones, the Sun and the Moon, satellite orbits (SGP4 and SDP4), AMSAT GP and
+TLE data, passes and Doppler shift, Maidenhead grid squares, a world map,
+HF propagation, screens, menus and worksheets, UTF-8, HTML and JSON,
+fetching from the web, and numbers as text.
 
 ## Keys
 

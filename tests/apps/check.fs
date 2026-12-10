@@ -4,24 +4,18 @@
 \ make-reference.py: the Python sgp4 package (the same SGP4 as the library)
 \ and PyEphem for the Sun, the Moon and the Earth's shadow.
 
+REQUIRE apps/lib/require.fs
 REQUIRE apps/lib/track.fs
 REQUIRE apps/lib/sdp4.fs
 REQUIRE apps/lib/maidenhead.fs
+REQUIRE apps/lib/text.fs
+REQUIRE apps/lib/json.fs
+REQUIRE apps/lib/time.fs
+REQUIRE apps/lib/minimuf.fs
 INCLUDE tests/apps/reference.fs
 DECIMAL
 
-VARIABLE #PASSED   VARIABLE #FAILED
-: CHECK ( flag c-addr u -- )   \ count a result; a failure is named
-  ROT IF 2DROP 1 #PASSED +! ELSE ." FAIL: " TYPE CR 1 #FAILED +! THEN ;
-: NEAR? ( F: a b tol -- ) ( -- flag )  FROT FROT F- FABS FSWAP F< ;
-: CHECK-NEAR ( c-addr u -- ) ( F: got want tol -- )
-  2 FPICK 2 FPICK 2 FPICK NEAR? IF 2DROP FDROP FDROP FDROP 1 #PASSED +! EXIT THEN
-  ." FAIL: " TYPE ."  got " FROT F. ." want " FSWAP F. ." within " F. CR 1 #FAILED +! ;
-: CHECK$ ( c-addr1 u1 c-addr2 u2 c-addr3 u3 -- )   \ string 1 should be string 2
-  2>R 2OVER 2OVER COMPARE 0= IF 2DROP 2DROP 2R> 2DROP 1 #PASSED +! EXIT THEN
-  ." FAIL: " 2R> TYPE ."  got '" 2SWAP TYPE ." ' want '" TYPE ." '" CR 1 #FAILED +! ;
-: SECONDS ( F: s -- days )  86400E0 F/ ;
-17 SET-PRECISION
+INCLUDE tests/apps/harness.fs
 
 \ ---------------------------------------------------------------- util
 
@@ -141,6 +135,82 @@ S" ZZ00" GRID>LATLON 0= S" bad field refused" CHECK
 S" FN31pr" S" JO01ab" GRID-DIST S" GRID-DIST" CHECK
 R-GCBRG 1E-6 S" bearing" CHECK-NEAR  R-GCDIST 1E-6 S" distance" CHECK-NEAR
 S" FN31pr" GRID>QTH S" GRID>QTH" CHECK  6 QTH>GRID S" FN31pr" S" QTH>GRID" CHECK$
+
+\ ---------------------------------------------------------------- require.fs
+
+MARKER -RQ-
+REQUIRE apps/lib/segment.fs
+[DEFINED] SEG-TEXT S" REQUIRE loads a file" CHECK
+UNUSED REQUIRE apps/lib/segment.fs UNUSED = S" REQUIRE loads it once" CHECK
+-RQ-
+[UNDEFINED] SEG-TEXT S" a MARKER forgets it" CHECK
+MARKER -RQ-
+REQUIRE apps/lib/segment.fs
+[DEFINED] SEG-TEXT S" REQUIRE loads it again after the MARKER" CHECK
+-RQ-
+VARIABLE HOOKED   0 HOOKED !
+MARKER -RQ-
+: HOOK ( -- )  1 HOOKED +! ;
+' HOOK ON-FORGET
+' -RQ- FORGETTING -RQ-
+HOOKED @ 1 = S" ON-FORGET hook run by FORGETTING" CHECK
+
+\ ---------------------------------------------------------------- time
+
+2026 12 10 DAYS 20797 = S" DAYS" CHECK
+20797 CIVIL 10 = SWAP 12 = AND SWAP 2026 = AND S" CIVIL" CHECK
+20797 WEEKDAY 4 = S" WEEKDAY (Thursday)" CHECK
+2028 2 MONTH-DAYS 29 = S" MONTH-DAYS in a leap year" CHECK
+: NY S" EST5EDT,M3.2.0,M11.1.0" ;   : LON S" GMT0BST,M3.5.0/1,M10.5.0" ;
+: SYD S" AEST-10AEDT,M10.1.0,M4.1.0/3" ;
+: ZONE-OFFSET ( utc c-addr u -- secs )  2 PICK -ROT TZ-LOCAL SWAP - ;
+1772953140 NY ZONE-OFFSET -18000 = S" New York before summer time" CHECK
+1772953200 NY ZONE-OFFSET -14400 = S" New York in summer time" CHECK  TZ-ABBR S" EDT" S" TZ-ABBR" CHECK$
+1793512740 NY ZONE-OFFSET -14400 = S" New York before winter time" CHECK
+1793512800 NY ZONE-OFFSET -18000 = S" New York in winter time" CHECK  TZ-ABBR S" EST" S" TZ-ABBR" CHECK$
+1774745940 LON ZONE-OFFSET 0 = S" London before summer time" CHECK
+1774746000 LON ZONE-OFFSET 3600 = S" London in summer time" CHECK
+1775318340 SYD ZONE-OFFSET 39600 = S" Sydney in summer time" CHECK
+1775318400 SYD ZONE-OFFSET 36000 = S" Sydney after summer time" CHECK
+1791043200 SYD ZONE-OFFSET 39600 = S" Sydney in summer time again" CHECK
+1796904000 S" <+0545>-5:45" ZONE-OFFSET 20700 = S" Kathmandu" CHECK  TZ-ABBR S" +0545" S" a name in angle brackets" CHECK$
+19800 UTC-OFFSET$ S" UTC+5:30" S" UTC-OFFSET$" CHECK$
+-18000 UTC-OFFSET$ S" UTC-5" S" UTC-OFFSET$ west" CHECK$
+S" Thu, 10 Dec 2026 09:05:00 -0500" WEB-DATE>SECS SWAP 1796911500 = AND S" an RFC 822 date" CHECK
+S" 2026-12-10T15:05:00+01:00" WEB-DATE>SECS SWAP 1796911500 = AND S" an ISO 8601 date" CHECK
+S" 2026-12-10T14:05:00Z" WEB-DATE>SECS SWAP 1796911500 = AND S" an ISO 8601 date in UTC" CHECK
+
+\ ---------------------------------------------------------------- text and JSON
+
+CREATE OBUF 300 ALLOT
+: H1 S" <p>Hello <b>world</b> &amp; you</p><script>x</script><ul><li>one</li></ul>" ;
+OBUF 300 <OUT H1 HTML>OUT OUT> S" Hello world & you" PREFIX? S" HTML>OUT" CHECK
+OUT> S" script" SEARCH NIP NIP 0= S" HTML>OUT leaves scripts out" CHECK
+S" amp" ENTITY SWAP 38 = AND S" ENTITY by name" CHECK
+S" #x41" ENTITY SWAP 65 = AND S" ENTITY by number" CHECK
+S" eacute" ENTITY SWAP 233 = AND S" ENTITY of Latin-1" CHECK
+233 UTF8 2 = SWAP DUP C@ 195 = SWAP 1+ C@ 169 = AND AND S" UTF8" CHECK
+S\" \xC3\xA9z" UTF8@ 2 = SWAP 233 = AND S" UTF8@" CHECK
+: QB S" the quick brown fox" ;
+QB 10 NEXT-LINE S" the quick" S" NEXT-LINE" CHECK$
+10 NEXT-LINE S" brown fox" S" NEXT-LINE again" CHECK$ NIP 0= S" NEXT-LINE to the end" CHECK
+: J1 S\" {\"a\":{\"b\":[1,2.5,\"x\\u0041y\"]},\"n\":null,\"t\":true}" ;
+J1 S" a.b.1" JSON-PATH S" JSON-PATH" CHECK  JSON>F S" JSON>F" CHECK  2.5E0 1E-12 S" a number" CHECK-NEAR
+J1 S" a.b.2" JSON-PATH DROP OBUF 100 JSON$ S" xAy" S" JSON$ with an escape" CHECK$
+J1 S" n" JSON-PATH DROP JSON-NULL? S" JSON-NULL?" CHECK
+J1 S" t" JSON-PATH DROP JSON-TRUE? S" JSON-TRUE?" CHECK
+J1 S" a.b" JSON-PATH DROP JSON-COUNT 3 = S" JSON-COUNT" CHECK
+J1 S" a.c" JSON-PATH 0= S" JSON-PATH, not there" CHECK
+
+\ ---------------------------------------------------------------- MINIMUF
+\ against an independent transcription of MINIMUF 3.5 (Python)
+
+38.88E0 -77.03E0 51.51E0 -0.13E0 MUF-PATH 12E0 10E0 14E0 72E0 MINIMUF 20.957075E0 1E-3 S" MUF Washington-London" CHECK-NEAR
+38.88E0 -77.03E0 39.0E0 -77.0E0 MUF-PATH 6E0 21E0 18E0 120E0 MINIMUF 10.346159E0 1E-3 S" MUF, a short path" CHECK-NEAR
+-33.87E0 151.21E0 35.65E0 139.74E0 MUF-PATH 3E0 15E0 2E0 150E0 MINIMUF 43.989686E0 1E-3 S" MUF Sydney-Tokyo" CHECK-NEAR
+51.51E0 -0.13E0 -22.91E0 -43.17E0 MUF-PATH 9E0 1E0 20.5E0 30E0 MINIMUF 30.419336E0 1E-3 S" MUF London-Rio" CHECK-NEAR
+121E0 FLUX>SSN 72.315538E0 1E-4 S" FLUX>SSN" CHECK-NEAR
+65E0 FLUX>SSN 1.781833E0 1E-4 S" FLUX>SSN low" CHECK-NEAR
 
 \ ---------------------------------------------------------------- summary
 

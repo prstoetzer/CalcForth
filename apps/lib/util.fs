@@ -58,7 +58,7 @@ VARIABLE $LEVEL   0 $LEVEL !
 : $C+ ( char -- )  $CUR @ /$ < IF $@ + C!  1 $CUR +! ELSE DROP THEN ;
 : <$ ( -- )  $LEVEL @ 1+ 3 MIN $LEVEL !  0 $CUR ! ;   \ start a string a level up
 : $> ( -- c-addr u )  $@  $LEVEL @ 1- 0 MAX $LEVEL ! ;  \ ... and finish it
-: $SPACES ( n -- )  0 ?DO BL $C+ LOOP ;
+: $SPACES ( n -- )  0 MAX 0 ?DO BL $C+ LOOP ;
 : $PAD ( width -- )  $CUR @ - $SPACES ;                 \ pad to a width
 : $RIGHT ( c-addr u width -- )  OVER - $SPACES $+ ;     \ add right-aligned
 
@@ -70,8 +70,27 @@ VARIABLE $LEVEL   0 $LEVEL !
   [CHAR] 0 - DUP 10 U< IF TRUE ELSE DROP FALSE THEN ;
 : >UPPER ( char -- char' )
   DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN ;
-: TRIM ( c-addr u -- c-addr' u' )  -LEADING -TRAILING ;
+: TRIM ( c-addr u -- c-addr' u' )   \ without spaces, tabs or line ends at either end
+  BEGIN DUP IF OVER C@ BL 1+ U< ELSE FALSE THEN WHILE 1 /STRING REPEAT
+  BEGIN DUP IF 2DUP + 1- C@ BL 1+ U< ELSE FALSE THEN WHILE 1- REPEAT ;
+\ Does the first string start with the second, in either case?
+: PREFIX? ( c-addr u c-addr2 u2 -- flag )
+  {: a u b v :}  v u > IF FALSE EXIT THEN
+  v 0 ?DO a I + C@ >UPPER b I + C@ >UPPER <> IF FALSE UNLOOP EXIT THEN LOOP TRUE ;
+\ The next word of a string (up to a space), and what is left after it
+: NEXT-TOKEN ( c-addr u -- rest-addr rest-u tok-addr tok-u )
+  BEGIN DUP IF OVER C@ BL = ELSE FALSE THEN WHILE 1 /STRING REPEAT
+  2DUP BEGIN DUP IF OVER C@ BL <> ELSE FALSE THEN WHILE 1 /STRING REPEAT
+  2SWAP 2 PICK - ;
 
 [UNDEFINED] FCEIL [IF]
 : FCEIL ( F: r -- r' )  FNEGATE FLOOR FNEGATE ;   \ the next whole number up
 [THEN]
+
+\ ---------------------------------------------------------------- settings files
+
+\ Load a file of settings if it is there; an error stops only that file
+: ?INCLUDE ( c-addr u -- ior )
+  2DUP FILE-EXISTS? 0= IF 2DROP 0 EXIT THEN
+  ['] INCLUDED CATCH DUP IF NIP NIP ['] [ EXECUTE THEN ;
+: $WRITE ( fileid -- )  $@ ROT WRITE-LINE DROP ;   \ the string being built, as a line

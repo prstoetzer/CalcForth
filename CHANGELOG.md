@@ -18,6 +18,32 @@ New:
   table, the next pass of every satellite, the sky, a map with footprints,
   Doppler-corrected frequencies, favourites, and looking ahead in time. It
   uses AMSAT's GP data, from the SD card or downloaded on a Pico 2 W.
+- A menu for all the apps (`INCLUDE apps/menu.fs` then `MENU`): a home
+  screen with a tile for each kind of program, and a menu of programs in
+  each. Each program is loaded when chosen and forgotten when it ends, the
+  home screen too while a program runs, so everything fits on a Pico. P
+  makes the PicoCalc start with the menu, with a line in `autoexec.fs`.
+- Tools (apps/tools): scientific and programmer's calculators, graphs, ASCII
+  and Unicode tables, Ohm's law, resistors, reactance, coils, antennas, SWR
+  and coax, L networks, power and dB, radio paths, locators, a Morse code
+  trainer, and HF propagation by MINIMUF 3.5, with the solar flux, sunspot
+  number and K index downloaded from NOAA on a Pico 2 W.
+- Games (apps/games): Snake, Breakout, Lander, Blocks, 2048, Mines, Code
+  breaker, Reversi, Klondike, Blackjack and Hangman, with best scores.
+- Internet programs for the Pico 2 W (apps/net): the weather from
+  Open-Meteo, news from RSS and Atom feeds, stock prices and charts, a
+  Wikipedia reader, and a web browser for text in the manner of Lynx.
+- Office programs (apps/office): a text editor and a spreadsheet with
+  formulas, saved as CSV.
+- World programs (apps/world): a world clock with the night side on a map,
+  and an atlas of 252 countries and territories with facts from the CIA
+  World Factbook.
+- Libraries for them (apps/lib): screens, lists and menus, worksheets, SI
+  prefixes, text and UTF-8, HTML, XML and JSON, fetching from the web, time
+  zones (POSIX rules), seven-segment digits, files used last, MINIMUF, and
+  a `REQUIRE` that a `MARKER` undoes (`require.fs`). The world map can show
+  part of the world, the night side, and more detailed lines.
+  `tests/apps` checks the new libraries and the spreadsheet's formulas.
 
 ## 1.2.3
 

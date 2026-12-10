@@ -2,8 +2,10 @@
 
 Words for CalcForth programs of your own: dates and times, the Sun and the
 Moon, satellite orbits (SGP4 and SDP4), AMSAT GP and TLE data, passes and
-Doppler shift, Maidenhead grid squares, a world map, and number formatting.
-[SatTrack](../sattrack/README.md) is built from them.
+Doppler shift, Maidenhead grid squares, a world map, HF propagation, number
+formatting; screens, lists, menus and worksheets; text, UTF-8, HTML, XML
+and JSON; fetching from the web on a Pico 2 W; time zones; and a `REQUIRE`
+that works with `MARKER`. The [apps](../README.md) are built from them.
 
 | File | What it gives you | Needs | Dictionary |
 |---|---|---|---|
@@ -16,6 +18,24 @@ Doppler shift, Maidenhead grid squares, a world map, and number formatting.
 | `maidenhead.fs` | grid squares to and from latitude and longitude; great-circle distance and bearing | astro | 2 KB |
 | `worldmap.fs` | a world map with coastlines, dots, footprint circles and the day/night line | astro | 3 KB |
 | `world.dat` | the coastline for `worldmap.fs` (Natural Earth, public domain), read into the heap | | 7 KB of heap |
+| `require.fs` | `REQUIRE` and `REQUIRED` that a `MARKER` undoes, and hooks run before a `MARKER` forgets a library | | 3 KB |
+| `screen.fs` | the apps' screen: text at a row and column, fields, title and key bars, typing a line, a list to choose from, pages of help | util | 5 KB |
+| `launch.fs` | a menu of programs, each loaded when chosen and forgotten when it ends; menus nest | screen | 4 KB |
+| `form.fs` | worksheets: rows of values, typed in or worked out | eng, screen | 9 KB |
+| `eng.fs` | SI prefixes in and out (`4k7`), decibels, engineering notation | util | 6 KB |
+| `rpn.fs` | the calculators' language: numbers with SI prefixes and names like `sin` and `par` on the float stack | eng | 4 KB |
+| `complex.fs` | complex numbers: impedances, reflection coefficients | util | 1 KB |
+| `radio.fs` | S-meter readings and the amateur bands | eng | 2 KB |
+| `text.fs` | UTF-8, the fonts' characters (and stand-ins for the rest), HTML and XML to text, entities, line breaking | util | 15 KB |
+| `ucd.fs`, `ucd.dat` | Unicode characters' names and blocks, from a data file on the SD card | text | 7 KB |
+| `view.fs` | reading text a screen at a time, from memory or a file: headings, sections, finding | text, screen | 10 KB |
+| `json.fs` | JSON values by key, place or path, as numbers or text | text | 4 KB |
+| `web.fs` | fetching a page into memory or a file on a Pico 2 W, URLs with their parts encoded, errors in words; files stand in for pages on the computer | util | 6 KB |
+| `time.fs` | days since 1970, weekdays, Unix time, POSIX time-zone rules, the dates of RSS and JSON | util | 8 KB |
+| `segment.fs` | big seven-segment digits, for clocks and readings | util | 2 KB |
+| `files.fs` | a list of the files used last to choose from, and saving through a temporary file | screen | 3 KB |
+| `game.fs` | what the games share: steady frames, big digits, best scores | screen | 4 KB |
+| `minimuf.fs` | MINIMUF 3.5: the maximum usable frequency of an HF path | util | 4 KB |
 
 Each file loads the ones it needs with `REQUIRE`, using paths that start
 at `apps/`, so run your program from the folder that holds `apps` (`/forth`
@@ -329,6 +349,11 @@ choose; a 2:1 rectangle keeps the proportions.
 | `MAP-PEN-UP` `MAP-LINE-TO` | ( -- ) ( F: lat lon -- ) | draw a track; lines are not drawn across the edge of the map |
 | `MAP-CIRCLE` | ( F: lat lon km -- ) | everything within km of a place: a footprint or a radio range |
 | `MAP-NIGHT` | ( F: jd -- ) | the line between day and night |
+| `MAP-DARK` | ( F: jd -- ) | the night side filled in the current colour (draw it before the grid and coastline) |
+| `MAP-VIEW` `MAP-WHOLE` | ( west north span-x span-y -- ) ( -- ) | show part of the world (tenths of a degree), or all of it |
+| `XY>LL` `ON-MAP?` | ( x y -- ) ( F: -- lat lon ) ( x y -- flag ) | a pixel to a place; is a pixel on the map? |
+| `DRAW-FILE` | ( c-addr u -- ) | lines from a file like `world.dat`, such as `apps/world/coast.dat` and `borders.dat` |
+| `FREE-WORLD` | ( -- ) | give the coastline's heap memory back |
 | `WORLD-FILE` | ( -- c-addr ) | the coastline file, a counted string |
 
 ```forth
@@ -343,8 +368,101 @@ points (`tools/world-map.py` makes it): a count, then longitude and
 latitude in tenths of a degree, as 16-bit numbers, for each line; a count
 of 0 ends it.
 
+## require.fs
+
+CalcForth's own `REQUIRE` remembers each file it has loaded, even after a
+`MARKER` has forgotten the file's words, and then will not load it again.
+After `REQUIRE apps/lib/require.fs`, `REQUIRE` and `REQUIRED` remember a file
+with a word in a word list of their own, which a `MARKER` forgets with the
+rest, so the file is loaded again the next time it is needed. Load it
+before the other libraries: a file loaded before it is taken to be there
+still.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `REQUIRE` *file* `REQUIRED` | ( "file" -- ) ( c-addr u -- ) | load a file unless it is there |
+| `ON-FORGET` | ( xt -- ) | run xt before a `MARKER` forgets it (a library that keeps heap memory in a value gives a word that frees it) |
+| `FORGETTING` | ( addr -- ) | run the hooks of the words from addr on: give it `HERE` from just before the `MARKER` |
+
+```forth
+HERE  MARKER -PROGRAM-  INCLUDE myprog.fs  MYPROG
+FORGETTING  -PROGRAM-              \ everything it loaded, and its heap memory, gone
+```
+
+## launch.fs
+
+```forth
+CREATE MY-MENU  ," " ," Things" ," "                 \ a heading
+                ," ohm" ," Ohm's law" ," V, I, R, P"  \ apps/x/ohm.fs, word OHM
+                0 C, 0 C, 0 C,
+: MINE ( -- )  MY-MENU S" apps/x/" S" My programs" LAUNCHER ;
+```
+
+`LAUNCHER` ( menu c-addr u title-addr u -- ) shows a menu until Esc. An
+entry is a file's name (none for a heading), a title and a line about it;
+the program's file is the folder, the name and `.fs`, and its word is the
+name (the part after the last `/`). Each program is loaded when chosen,
+run, and forgotten, with what it loaded; a program can be a menu itself.
+`USE-MENU` and `RUN-ENTRY` ( i -- ) do the same from a screen of your own.
+
+## time.fs
+
+Times are seconds since 1970 in a cell (UTC unless it says otherwise), so
+they run out in 2038 where cells are 32 bits; days are days since 1970.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `DAYS` `CIVIL` | ( y m d -- n ) ( n -- y m d ) | a date to days since 1970, and back |
+| `WEEKDAY` `DAY$` `MONTH$` | ( n -- 0..6 ) ( 0..6 -- c-addr 3 ) ( 1..12 -- c-addr 3 ) | the day of the week (0 Sunday) and the names |
+| `UNIX-NOW` `LOCAL-NOW` | ( -- secs ) | the clock, in UTC and in its time zone |
+| `SECS>DAYS` `SECS>TIME` | ( secs -- days ) ( secs -- s m h ) | |
+| `HH:MM$` `DATE$` `DAY-MONTH$` | ( secs -- c-addr u ) ( days -- c-addr u ) | `14:05`, `Thu 10 Dec 2026`, `Thu 10 Dec` |
+| `TZ-LOCAL` | ( utc c-addr u -- local ) | the time by a POSIX time-zone rule, such as `EST5EDT,M3.2.0,M11.1.0` |
+| `TZ-ABBR` `TZ-EAST` | ( -- c-addr u ) ( -- secs ) | then: the zone's short name (`EDT`), and how far ahead of UTC |
+| `UTC-OFFSET$` | ( secs -- c-addr u ) | `UTC+5:30`, `UTC-5`, `UTC` |
+| `WEB-DATE>SECS` | ( c-addr u -- secs true \| false ) | an RSS (RFC 822) or ISO 8601 date |
+| `AGE$` | ( secs -- c-addr u ) | how long ago: `now`, `5m`, `3h`, `2d` |
+
+## web.fs and json.fs
+
+```forth
+<URL S" https://api.example.com/find?q=" URL+  S" fish & chips" URL-ENC+
+URL> BUF 4000 FETCH  ( u ior )        \ ior 0: u bytes in BUF
+BUF SWAP S" results.0.name" JSON-PATH IF  PAD 80 JSON$ TYPE  THEN
+```
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `<URL` `URL+` `URL-ENC+` `URL-N+` `URL>` | | build a URL, with parts percent-encoded |
+| `FETCH` | ( url u buf size -- u ior ) | a page into memory; `WEB-FULL` says whether it was cut short |
+| `FETCH-FILE` | ( url u file u -- ior ) | a page into a file |
+| `WEB-OPEN` | ( url u -- fileid ior ) | a page to read a piece at a time |
+| `WEB-ERROR$` | ( ior -- c-addr u ) | what went wrong, in words |
+| `NET-READY?` | ( -- flag ) | Wi-Fi up, waiting a while if it is joining |
+| `FAKE-URL` | ( key u file u -- ) | on the computer: a URL with key in it reads the file instead |
+| `JSON-PATH` | ( c-addr u path u -- value u true \| false ) | a value by a path such as `a.b.0.c` |
+| `JSON-KEY` `JSON-ITEM` `JSON-ITEMS` `JSON-NEXT` `JSON-COUNT` | | by key, by place, one by one |
+| `JSON>F` `JSON>N` `JSON-NULL?` `JSON-TRUE?` | | a value as a number or a flag |
+| `JSON$` | ( value u dest size -- dest u' ) | a string's text, escapes undone |
+
+## minimuf.fs
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `MUF-PATH` | ( F: lat1 lon1 lat2 lon2 -- ) | the path, in degrees (north and east positive) |
+| `MINIMUF` | ( F: month day hour ssn -- mhz ) | the MUF at an hour (UTC) for a sunspot number |
+| `FLUX>SSN` | ( F: flux -- ssn ) | a sunspot number from the 10.7 cm flux (Stewart and Leftin) |
+| `MUF-KM` | ( F: -- km ) | the path's length, after `MINIMUF` |
+
+```forth
+38.9E0 -77.0E0 51.5E0 -0.1E0 MUF-PATH
+24 0 DO  12E0 10E0 I S>F 72E0 MINIMUF  I . F. CR  LOOP     \ a day's MUFs
+```
+
 ## Testing
 
 `tests/apps/run.sh build/host32/calcforth` checks these words against
 reference values from the Python `sgp4` and PyEphem packages
-(`tests/apps/make-reference.py` makes them); `make test` runs it.
+(`tests/apps/make-reference.py` makes them), the tz database and an
+independent transcription of MINIMUF, then the spreadsheet's formulas;
+`make test` runs it.

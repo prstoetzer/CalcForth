@@ -1,11 +1,12 @@
 \ worldmap.fs -- a world map with coastlines, and words to put things on
-\ it: dots, footprint circles and the day/night line.
+\ it: dots, footprint circles, the day/night line and the night side.
 \ CalcForth apps library.   REQUIRE apps/lib/worldmap.fs
 \
 \   0 20 320 160 MAP-AT  DRAW-WORLD          \ the whole world, 320 x 160 pixels
 \   RED COLOR  41.7E0 -72.7E0 2 MAP-DOT       \ a dot at a latitude and longitude
 \   YELLOW COLOR  41.7E0 -72.7E0 2500E0 MAP-CIRCLE   \ everything within 2500 km
 \   GRAY COLOR  NOW MAP-NIGHT                  \ where the Sun is setting or rising
+\   -100 600 900 450 MAP-VIEW  DRAW-WORLD      \ a part: west, north and size, in 0.1 degrees
 \
 \ The map is equirectangular (longitude across, latitude up), so a 2:1
 \ rectangle keeps the proportions. The coastline comes from
@@ -17,20 +18,34 @@ DECIMAL
 
 0 VALUE MAP-X  20 VALUE MAP-Y  320 VALUE MAP-W  160 VALUE MAP-H
 : MAP-AT ( x y w h -- )  TO MAP-H TO MAP-W TO MAP-Y TO MAP-X ;
+\ The part of the world shown: its west and north edges and how far it
+\ reaches across and down, in tenths of a degree. MAP-WHOLE: all of it.
+-1800 VALUE MAP-WEST   900 VALUE MAP-NORTH   3600 VALUE MAP-SPAN-X   1800 VALUE MAP-SPAN-Y
+: MAP-VIEW ( west north span-x span-y -- )  TO MAP-SPAN-Y TO MAP-SPAN-X TO MAP-NORTH TO MAP-WEST ;
+: MAP-WHOLE ( -- )  -1800 900 3600 1800 MAP-VIEW ;
 
 CREATE WORLD-FILE 64 ALLOT   S" apps/lib/world.dat" WORLD-FILE PLACE
-0 VALUE WORLD    \ the coastline in the heap, once read
+0 VALUE COAST    \ the coastline in the heap, once read
 
 : LOAD-WORLD ( -- flag )
-  WORLD IF TRUE EXIT THEN
+  COAST IF TRUE EXIT THEN
   WORLD-FILE COUNT R/O OPEN-FILE IF DROP FALSE EXIT THEN {: fid | size :}
   fid FILE-SIZE 2DROP TO size
-  size ALLOCATE IF DROP fid CLOSE-FILE DROP FALSE EXIT THEN TO WORLD
-  WORLD size fid READ-FILE 2DROP  fid CLOSE-FILE DROP  TRUE ;
+  size ALLOCATE IF DROP fid CLOSE-FILE DROP FALSE EXIT THEN TO COAST
+  COAST size fid READ-FILE 2DROP  fid CLOSE-FILE DROP  TRUE ;
+
+: FREE-WORLD ( -- )   \ give the coastline's memory back
+  COAST ?DUP IF FREE DROP 0 TO COAST THEN ;
+[DEFINED] ON-FORGET [IF] ' FREE-WORLD ON-FORGET [THEN]
 
 : LL>XY ( F: lat lon -- ) ( -- x y )   \ a place to a pixel
-  180E0 F+ MAP-W S>F F* 360E0 F/ F>S MAP-X +
-  90E0 FSWAP F- MAP-H S>F F* 180E0 F/ F>S MAP-Y + ;
+  10E0 F* MAP-WEST S>F F- MAP-W S>F F* MAP-SPAN-X S>F F/ F>S MAP-X +
+  10E0 F* MAP-NORTH S>F FSWAP F- MAP-H S>F F* MAP-SPAN-Y S>F F/ F>S MAP-Y + ;
+: XY>LL ( x y -- ) ( F: -- lat lon )   \ a pixel to a place
+  MAP-Y - S>F MAP-SPAN-Y S>F F* MAP-H S>F F/ FNEGATE MAP-NORTH S>F F+ 10E0 F/
+  MAP-X - S>F MAP-SPAN-X S>F F* MAP-W S>F F/ MAP-WEST S>F F+ 10E0 F/ ;
+: ON-MAP? ( x y -- flag )   \ is a pixel inside the map?
+  MAP-Y DUP MAP-H + WITHIN  SWAP MAP-X DUP MAP-W + WITHIN AND ;
 
 WORDLIST CONSTANT MAP-WORDS
 GET-ORDER MAP-WORDS SWAP 1+ SET-ORDER
@@ -38,8 +53,14 @@ GET-CURRENT MAP-WORDS SET-CURRENT
 
 : S16@ ( addr -- n )  W@ DUP $8000 AND IF $10000 - THEN ;
 : PT ( addr -- x y )   \ a point of the coastline (tenths of a degree) to a pixel
-  DUP S16@ 1800 + MAP-W 3600 */ MAP-X +
-  SWAP 2 + S16@ 900 SWAP - MAP-H 1800 */ MAP-Y + ;
+  DUP S16@ MAP-WEST - MAP-W MAP-SPAN-X */ MAP-X +
+  SWAP 2 + S16@ MAP-NORTH SWAP - MAP-H MAP-SPAN-Y */ MAP-Y + ;
+\ Is a line from x0 y0 to x1 y1 all to one side of the map?
+: OFF-MAP? ( x0 y0 x1 y1 -- flag )
+  {: x0 y0 x1 y1 :}
+  x0 MAP-X < x1 MAP-X < AND  x0 MAP-X MAP-W + < 0= x1 MAP-X MAP-W + < 0= AND OR
+  y0 MAP-Y < y1 MAP-Y < AND OR  y0 MAP-Y MAP-H + < 0= y1 MAP-Y MAP-H + < 0= AND OR ;
+: MAP-SEG ( x0 y0 x1 y1 -- )  2OVER 2OVER OFF-MAP? IF 2DROP 2DROP ELSE LINE THEN ;
 
 FVALUES LAT0 LON0 RHO BRG LAT1 PX PY
 0 VALUE LASTX  0 VALUE LASTY  0 VALUE FIRST?
@@ -54,18 +75,33 @@ FVALUES LAT0 LON0 RHO BRG LAT1 PX PY
 
 SET-CURRENT
 
-: DRAW-COAST ( -- )   \ in the current colour
-  LOAD-WORLD 0= IF EXIT THEN
-  WORLD {: a | n x y :}
+: DRAW-LINES ( addr -- )   \ polylines as in world.dat, in the current colour
+  {: a | n x y :}
   BEGIN a S16@ DUP TO n WHILE
     a 2 + PT TO y TO x  a 6 + TO a
-    n 1 ?DO a PT 2DUP x y LINE TO y TO x  a 4 + TO a LOOP
+    n 1 ?DO a PT 2DUP x y MAP-SEG TO y TO x  a 4 + TO a LOOP
   REPEAT ;
+: DRAW-COAST ( -- )   \ in the current colour
+  LOAD-WORLD IF COAST DRAW-LINES THEN ;
+\ Lines from a file in the same form, read into the heap for the moment:
+\ a more detailed coastline, or borders
+: DRAW-FILE ( c-addr u -- )
+  R/O OPEN-FILE IF DROP EXIT THEN {: fid | size a :}
+  fid FILE-SIZE 2DROP TO size
+  size ALLOCATE IF DROP fid CLOSE-FILE DROP EXIT THEN TO a
+  a size fid READ-FILE 2DROP  fid CLOSE-FILE DROP
+  a DRAW-LINES  a FREE DROP ;
 
 : DRAW-GRID ( step -- )   \ lines of latitude and longitude every step degrees
-  {: s :}
-  180 s / 1+ 0 ?DO  I s * MAP-H 180 */ MAP-Y +  MAP-H 1- MAP-Y + MIN  HLINE  LOOP
-  360 s / 1+ 0 ?DO  I s * MAP-W 360 */ MAP-X +  MAP-W 1- MAP-X + MIN  VLINE  LOOP ;
+  10 * {: s :}
+  1800 s / 1+ 0 ?DO
+    MAP-NORTH 900 I s * - - MAP-H MAP-SPAN-Y */ MAP-Y +
+    DUP MAP-Y DUP MAP-H + 1+ WITHIN IF MAP-H 1- MAP-Y + MIN HLINE ELSE DROP THEN
+  LOOP
+  3600 s / 1+ 0 ?DO
+    -1800 I s * + MAP-WEST - MAP-W MAP-SPAN-X */ MAP-X +
+    DUP MAP-X DUP MAP-W + 1+ WITHIN IF MAP-W 1- MAP-X + MIN VLINE ELSE DROP THEN
+  LOOP ;
 
 : DRAW-WORLD ( -- )   \ ocean, grid and coastline in the map's rectangle
   NAVY COLOR MAP-X MAP-Y MAP-W MAP-H FILL-RECT
@@ -88,6 +124,18 @@ SET-CURRENT
     LAT0 FSIN RHO FCOS F*  LAT0 FCOS RHO FSIN F* BRG FCOS F* F+ FASIN TO LAT1
     BRG FSIN RHO FSIN F* LAT0 FCOS F*  RHO FCOS LAT0 FSIN LAT1 FSIN F* F- FATAN2 LON0 F+
     LAT1 RAD>DEG FSWAP RAD>DEG WRAP180 LL>XY LINE-TO
+  LOOP ;
+
+\ The night side at time jd, filled in the current colour (before the
+\ grid and coastline are drawn)
+: MAP-DARK ( F: jd -- )
+  FDUP SUN-ECI 3 FPICK SUBPOINT FDROP TO LON0 TO LAT0 FDROP
+  LAT0 DEG2RAD F* FTAN FDUP FABS 1E-6 F< IF FDROP 1E-6 THEN TO LAT0
+  MAP-W 0 ?DO
+    MAP-X I + 0 XY>LL FSWAP FDROP  LON0 F- DEG2RAD F* FCOS FNEGATE LAT0 F/ FATAN RAD>DEG
+    0E0 LL>XY NIP  MAP-Y MAX  MAP-Y MAP-H + MIN          ( y of the line )
+    LAT0 F0> IF MAP-X I + SWAP 1 MAP-Y MAP-H + 2 PICK - ELSE MAP-X I + MAP-Y 1 3 ROLL MAP-Y - THEN
+    DUP 0> IF FILL-RECT ELSE 2DROP 2DROP THEN
   LOOP ;
 
 \ The line between day and night at time jd

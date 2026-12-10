@@ -4,3 +4,28 @@ tests/forth2012-test-suite/
 # written by SatTrack when it runs from the repository
 apps/sattrack/sattrack.cfg
 apps/sattrack/*.tmp
+# written by the other apps when they run from the repository
+autoexec.fs
+autoexec.new
+apps/games/high.txt
+apps/tools/cw.cfg
+apps/tools/solar.txt
+apps/tools/muf.cfg
+apps/net/weather.cfg
+apps/net/weather.json
+apps/net/feeds.txt
+apps/net/news.dat
+apps/net/stocks.txt
+apps/net/stocks.cfg
+apps/net/wiki.cfg
+apps/net/wiki.txt
+apps/net/wiki.new
+apps/net/wiki-history.txt
+apps/net/bookmarks.txt
+apps/net/browser.cfg
+apps/net/page.txt
+apps/net/page.new
+apps/office/recent-text.txt
+apps/office/recent-sheet.txt
+apps/world/clocks.txt
+*~

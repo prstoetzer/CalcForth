@@ -1,0 +1,119 @@
+\ blocks.fs -- Blocks: shapes of four squares fall into the well; move and
+\ turn them to fill whole lines, which then clear. The game speeds up every
+\ ten lines and ends when the well is full.
+\ Left and Right move, Up turns, Down drops one row, Space drops to the
+\ bottom, P pauses, Esc stops.
+\ A CalcForth game: GAMES, or  INCLUDE apps/games/blocks.fs  then  BLOCKS
+
+REQUIRE apps/lib/game.fs
+DECIMAL
+
+10 CONSTANT WIDE   20 CONSTANT DEEP   14 CONSTANT SQ   20 CONSTANT WX   30 CONSTANT WY
+CREATE WELL WIDE DEEP * ALLOT      \ 0 empty, else the colour number of a square
+
+\ Each shape in its four turns: 4x4 bits, the top row in the high bits
+CREATE SHAPES
+  $0F00 , $2222 , $00F0 , $4444 ,      \ I
+  $6600 , $6600 , $6600 , $6600 ,      \ O
+  $4E00 , $4640 , $0E40 , $4C40 ,      \ T
+  $6C00 , $4620 , $06C0 , $8C40 ,      \ S
+  $C600 , $2640 , $0C60 , $4C80 ,      \ Z
+  $8E00 , $6440 , $0E20 , $44C0 ,      \ J
+  $2E00 , $4460 , $0E80 , $C440 ,      \ L
+: SHAPE-COLOR ( n -- color )   \ n is 1 to 7
+  CASE 1 OF CYAN ENDOF 2 OF YELLOW ENDOF 3 OF MAGENTA ENDOF 4 OF GREEN ENDOF
+       5 OF RED ENDOF 6 OF BLUE ENDOF >R ORANGE R> ENDCASE ;
+
+0 VALUE KIND  0 VALUE TURN  0 VALUE PX  0 VALUE PY  0 VALUE NEXT-KIND
+0 VALUE SCORE  0 VALUE LINES  0 VALUE LEVEL  0 VALUE ENDED  0 VALUE LAST-DROP
+: BITS ( kind turn -- u )  SWAP 4 * + CELLS SHAPES + @ ;
+: CELL@ ( x y -- n )  WIDE * + WELL + C@ ;
+
+: TILE ( x y color -- )   \ a square of the well
+  COLOR SQ * WY + SWAP SQ * WX + SWAP SQ 1- SQ 1- FILL-RECT ;
+: DRAW-CELL ( x y -- )
+  2DUP CELL@ ?DUP IF SHAPE-COLOR ELSE BLACK THEN TILE ;
+: DRAW-WELL ( -- )  DEEP 0 DO WIDE 0 DO I J DRAW-CELL LOOP LOOP ;
+\ Each square of a shape at a place: xt ( x y -- )
+: EACH-SQUARE ( kind turn x y xt -- )
+  {: x y xt :} BITS
+  16 0 DO DUP 15 I - RSHIFT 1 AND IF I 3 AND x + I 2 RSHIFT y + xt EXECUTE THEN LOOP DROP ;
+0 VALUE HIT
+: TEST-SQUARE ( x y -- )
+  OVER 0 WIDE WITHIN 0= OVER DEEP < 0= OR IF 2DROP TRUE TO HIT EXIT THEN
+  DUP 0< IF 2DROP EXIT THEN  CELL@ IF TRUE TO HIT THEN ;
+: FITS? ( kind turn x y -- flag )  FALSE TO HIT ['] TEST-SQUARE EACH-SQUARE HIT 0= ;
+0 VALUE PAINT
+: PAINT-SQUARE ( x y -- )  DUP 0< IF 2DROP EXIT THEN PAINT TILE ;
+: PIECE ( color -- )  TO PAINT KIND TURN PX PY ['] PAINT-SQUARE EACH-SQUARE ;
+: SHOW-PIECE ( -- )  KIND 1+ SHAPE-COLOR PIECE ;
+: HIDE-PIECE ( -- )  BLACK PIECE ;
+
+: PANEL ( -- )   \ the next shape and the scores, right of the well
+  BLACK COLOR 180 30 140 280 FILL-RECT
+  LIGHT-GRAY COLOR 184 32 S" Next" GTEXT
+  NEXT-KIND 0 BITS 16 0 DO DUP 15 I - RSHIFT 1 AND IF
+      NEXT-KIND 1+ SHAPE-COLOR COLOR I 3 AND 12 * 190 + I 2 RSHIFT 12 * 50 + 11 11 FILL-RECT THEN
+  LOOP DROP
+  LIGHT-GRAY COLOR 184 110 S" Score" GTEXT  WHITE COLOR SCORE 184 124 3 BIG-NUMBER
+  LIGHT-GRAY COLOR 184 150 S" Lines" GTEXT  WHITE COLOR LINES 184 164 3 BIG-NUMBER
+  LIGHT-GRAY COLOR 184 190 S" Level" GTEXT  WHITE COLOR LEVEL 184 204 3 BIG-NUMBER
+  LIGHT-GRAY COLOR $CLEAR S" Best " $+ S" blocks" HIGH@ N>$ $+ 184 240 $@ GTEXT ;
+: FRAME-WELL ( -- )  GRAY COLOR WX 2 - WY 2 - WIDE SQ * 3 + DEEP SQ * 3 + RECT ;
+
+: NEW-PIECE ( -- )
+  NEXT-KIND TO KIND  7 RND TO NEXT-KIND  0 TO TURN  3 TO PX  0 TO PY
+  KIND TURN PX PY FITS? 0= IF TRUE TO ENDED THEN
+  SHOW-PIECE PANEL ;
+: TRY ( turn x y -- flag )   \ move the piece there if it fits
+  3DUP KIND -ROT 2>R SWAP 2R> FITS? 0= IF 2DROP DROP FALSE EXIT THEN
+  HIDE-PIECE TO PY TO PX TO TURN SHOW-PIECE TRUE ;
+: SHIFT ( dx -- )  TURN SWAP PX + PY TRY DROP ;
+: ROTATE ( -- )   \ turn, moving aside if the wall is in the way
+  TURN 1+ 3 AND
+  DUP PX PY TRY IF DROP EXIT THEN
+  DUP PX 1- PY TRY IF DROP EXIT THEN
+  DUP PX 1+ PY TRY IF DROP EXIT THEN
+  DUP PX 2 - PY TRY IF DROP EXIT THEN
+  PX 2 + PY TRY DROP ;
+
+: FULL? ( y -- flag )  TRUE WIDE 0 DO OVER I SWAP CELL@ 0= IF 0= LEAVE THEN LOOP NIP ;
+: CLEAR-LINES ( -- )
+  0 DEEP 0 DO
+    I FULL? IF
+      WELL  WELL WIDE +  I WIDE * MOVE  WELL WIDE ERASE  1+
+    THEN
+  LOOP
+  ?DUP IF
+    DUP LINES + TO LINES
+    CASE 1 OF 100 ENDOF 2 OF 300 ENDOF 3 OF 500 ENDOF >R 800 R> ENDCASE LEVEL * SCORE + TO SCORE
+    LINES 10 / 1+ TO LEVEL  DRAW-WELL
+  THEN ;
+: SET-SQUARE ( x y -- )  DUP 0< IF 2DROP EXIT THEN  WIDE * + WELL + KIND 1+ SWAP C! ;
+: LAND ( -- )   \ the piece stays where it is
+  KIND TURN PX PY ['] SET-SQUARE EACH-SQUARE  CLEAR-LINES NEW-PIECE ;
+: FALL ( -- )   \ down a row, or land
+  TURN PX PY 1+ TRY 0= IF LAND THEN  TICKS TO LAST-DROP ;
+: DROP-DOWN ( -- )   \ two points a row
+  0 BEGIN TURN PX PY 1+ TRY WHILE 1+ REPEAT  2* SCORE + TO SCORE  LAND  TICKS TO LAST-DROP ;
+: SPEED ( -- ms )  800 LEVEL 1- 70 * - 100 MAX ;
+
+: REPAINT ( -- )  BLACK FILL-SCREEN FRAME-WELL DRAW-WELL SHOW-PIECE PANEL ;
+: ONE-GAME ( -- flag )   \ one game; true to play again
+  WELL WIDE DEEP * ERASE  0 TO SCORE 0 TO LINES 1 TO LEVEL  FALSE TO ENDED
+  7 RND TO NEXT-KIND  BLACK FILL-SCREEN FRAME-WELL NEW-PIECE  TICKS TO LAST-DROP
+  BEGIN
+    INKEY >UPPER CASE
+      K-ESC OF FALSE EXIT ENDOF
+      K-LEFT OF -1 SHIFT ENDOF
+      K-RIGHT OF 1 SHIFT ENDOF
+      K-UP OF ROTATE ENDOF
+      K-DOWN OF FALL 1 SCORE + TO SCORE ENDOF
+      BL OF DROP-DOWN ENDOF
+      [CHAR] P OF S" Paused" MESSAGE REPAINT ENDOF
+      0 OF 5 MS ENDOF
+    ENDCASE
+    TICKS LAST-DROP - SPEED > IF FALL THEN
+  ENDED UNTIL
+  1000 MS  SCORE S" blocks" GAME-OVER ;
+: BLOCKS ( -- )  APP-SCREEN  BEGIN ONE-GAME 0= UNTIL  END-APP-SCREEN ;

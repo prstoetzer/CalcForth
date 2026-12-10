@@ -9,3 +9,7 @@ OUT=$("$FORTH" -q tests/apps/check.fs -e BYE < /dev/null 2>&1)
 echo "$OUT" | tail -15
 echo "$OUT" | grep -q "apps library checks: .* 0 failed" || { echo "apps library checks FAILED"; exit 1; }
 ! echo "$OUT" | grep -q "FAIL\|?"
+OUT=$("$FORTH" -q tests/apps/office.fs -e BYE < /dev/null 2>&1)
+echo "$OUT" | tail -5
+echo "$OUT" | grep -q "office checks: .* 0 failed" || { echo "office checks FAILED"; exit 1; }
+! echo "$OUT" | grep -q "FAIL\|?"

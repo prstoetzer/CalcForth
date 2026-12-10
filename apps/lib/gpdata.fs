@@ -33,6 +33,9 @@ END-STRUCTURE
 -1 VALUE SAT#         \ the satellite in use (USE-SAT), or -1
 
 : SAT-REC ( n -- addr )  /SAT * SATS + ;
+: FREE-SATS ( -- )   \ give the table's memory back
+  SATS ?DUP IF FREE DROP THEN  0 TO SATS  0 TO #SATS  0 TO SATS-ROOM ;
+[DEFINED] ON-FORGET [IF] ' FREE-SATS ON-FORGET [THEN]
 
 \ The AMSAT GP feed (the address AMSAT's own pass-prediction pages use)
 CREATE GP-URL 160 ALLOT
