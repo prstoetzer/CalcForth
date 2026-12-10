@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+New:
+
+- `make book` typesets the tutorial book as a PDF, with contents, page
+  references between the exercises and the answers, and highlighted
+  listings (docs/book/pdf).
+
 ## 1.2.3
 
 1.2.1 and 1.2.2 were test builds; 1.2.3 includes their fixes.

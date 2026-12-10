@@ -164,7 +164,8 @@ and the implementation details (cell size, error codes, limits).
 22 chapters: the Forth language from the first keystroke, then the PicoCalc's
 console, graphics, keyboard, sound, files and hardware, and networking on the
 Pico 2 W, with exercises and answers. Every example in it was run through
-CalcForth, and the output it shows is the output CalcForth gave.
+CalcForth, and the output it shows is the output CalcForth gave. `make book`
+builds it as a PDF ([docs/book/pdf](docs/book/pdf/README.md)).
 
 ## Building from source
 

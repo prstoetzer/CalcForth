@@ -5,6 +5,7 @@
 #   make host-net   host binary with Wi-Fi simulated over a TAP device (needs PICO_SDK_PATH, root)
 #   make test-net   network tests against local servers on that TAP device
 #   make firmware   build the PicoCalc UF2 files (needs PICO_SDK_PATH)
+#   make book       the tutorial book as a PDF, build/book/programming-the-picocalc-in-forth.pdf
 
 CC      ?= gcc
 CFLAGS  ?= -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -std=gnu11
@@ -71,7 +72,14 @@ test: host host32
 firmware:
 	./build.sh
 
+# the tutorial book as a PDF; the first run downloads the fonts (docs/book/pdf/README.md)
+BOOK_PDF := build/book/programming-the-picocalc-in-forth.pdf
+$(BOOK_PDF): docs/book/README.md $(wildcard docs/book/images/*) docs/book/pdf/build.py docs/book/pdf/book.css LICENSE
+	python3 -I docs/book/pdf/build.py --fetch-fonts -o $@
+
+book: $(BOOK_PDF)
+
 clean:
 	rm -rf build
 
-.PHONY: all host host32 host-net test test-net firmware clean
+.PHONY: all host host32 host-net test test-net firmware book clean
