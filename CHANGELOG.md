@@ -7,6 +7,17 @@ New:
 - `make book` typesets the tutorial book as a PDF, with contents, page
   references between the exercises and the answers, and highlighted
   listings (docs/book/pdf).
+- The `apps` folder, for programs larger than the examples, and a library
+  of words for programs of your own (apps/lib): dates and times, the Sun and
+  the Moon, SGP4 and SDP4 satellite orbits, AMSAT GP data and TLE files
+  (with downloading on a Pico 2 W), passes and Doppler shift, Maidenhead
+  grid squares, a world map, and a string builder. `tests/apps` checks them
+  against the Python sgp4 and PyEphem packages; `make test` runs it.
+- SatTrack (apps/sattrack), an amateur-satellite tracker: where a satellite
+  is and where to point an antenna, its passes with a plot and a pointing
+  table, the next pass of every satellite, the sky, a map with footprints,
+  Doppler-corrected frequencies, favourites, and looking ahead in time. It
+  uses AMSAT's GP data, from the SD card or downloaded on a Pico 2 W.
 
 ## 1.2.3
 

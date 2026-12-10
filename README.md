@@ -112,6 +112,18 @@ The `examples` folder has programs to copy to the SD card (for example to `/fort
 
 Load one with `INCLUDE mandel.fs`.
 
+The `apps` folder has larger programs, and a library of words for programs
+of your own ([apps](apps/README.md)):
+
+| App | What it does |
+|---|---|
+| [SatTrack](apps/sattrack/README.md) | tracks amateur satellites from AMSAT's orbital data: where a satellite is and where to point an antenna, its passes, Doppler-corrected frequencies, what is in the sky, and a map with its footprint; your location as a Maidenhead grid square |
+
+The [library](apps/lib/README.md) has words for dates and times, the Sun
+and the Moon, satellite orbits (SGP4 and SDP4), AMSAT GP and TLE data,
+passes and Doppler shift, Maidenhead grid squares, a world map, and numbers
+as text. Copy the `apps` folder into `/forth` on the SD card to use them.
+
 ## Keys
 
 | Key | At the prompt |
@@ -193,7 +205,8 @@ can be saved as a PNG. It is handy for developing programs and for testing.
 make host                           # build/host/calcforth
 build/host/calcforth                # interactive, with line editing
 build/host/calcforth -s shot.png prog.fs   # run a file, save the screen at exit
-make test                           # Forth-2012 test suite, 32- and 64-bit cells
+make test                           # Forth-2012 test suite, 32- and 64-bit cells,
+                                    # and the apps library checks (tests/apps)
 ```
 
 `make host-net` (with `PICO_SDK_PATH` set) builds the host version with the

@@ -1,3 +1,6 @@
 build/
 dist/
 tests/forth2012-test-suite/
+# written by SatTrack when it runs from the repository
+apps/sattrack/sattrack.cfg
+apps/sattrack/*.tmp

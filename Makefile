@@ -1,7 +1,8 @@
 # CalcForth host build (Linux) for development and testing.
 #   make            64-bit host binary  build/host/calcforth
 #   make host32     32-bit host binary  build/host32/calcforth (same cell size as the Pico)
-#   make test       run the Forth-2012 test suites with both
+#   make test       run the Forth-2012 test suites and the apps library checks with both
+#   make test-apps  just the apps library checks (tests/apps)
 #   make host-net   host binary with Wi-Fi simulated over a TAP device (needs PICO_SDK_PATH, root)
 #   make test-net   network tests against local servers on that TAP device
 #   make firmware   build the PicoCalc UF2 files (needs PICO_SDK_PATH)
@@ -68,6 +69,13 @@ test-net: host-net
 test: host host32
 	tests/run-suite.sh build/host32/calcforth
 	tests/run-suite.sh build/host/calcforth
+	tests/apps/run.sh build/host32/calcforth
+	tests/apps/run.sh build/host/calcforth
+
+# the apps library checks on their own
+test-apps: host host32
+	tests/apps/run.sh build/host32/calcforth
+	tests/apps/run.sh build/host/calcforth
 
 firmware:
 	./build.sh
@@ -82,4 +90,4 @@ book: $(BOOK_PDF)
 clean:
 	rm -rf build
 
-.PHONY: all host host32 host-net test test-net firmware book clean
+.PHONY: all host host32 host-net test test-apps test-net firmware book clean
