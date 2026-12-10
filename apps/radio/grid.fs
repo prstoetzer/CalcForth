@@ -1,7 +1,7 @@
 \ grid.fs -- two places, as Maidenhead locators or latitude and longitude:
 \ the distance and bearings between them, short and long path, and sunrise,
 \ sunset and the Sun now at each.
-\ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/grid.fs  then  GRID
+\ A CalcForth radio tool: RADIO, or  INCLUDE apps/radio/grid.fs  then  GRID
 
 REQUIRE apps/lib/form.fs
 REQUIRE apps/lib/maidenhead.fs

@@ -1,6 +1,6 @@
 \ antenna.fs -- wire antennas: the lengths of dipoles, verticals and loops
 \ for a frequency (or the frequency of a dipole), and lengths in a feed line.
-\ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/antenna.fs  then  ANTENNA
+\ A CalcForth radio tool: RADIO, or  INCLUDE apps/radio/antenna.fs  then  ANTENNA
 
 REQUIRE apps/lib/form.fs
 REQUIRE apps/lib/radio.fs

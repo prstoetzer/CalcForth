@@ -11,18 +11,22 @@ DECIMAL
 CREATE HOME-MENU
   ," sattrack/sattrack" ," Satellites"
   ," SatTrack: when amateur satellites pass, where they are in the sky and on a map, and their Doppler-corrected frequencies."
+  ," radio/radio" ," Radio"
+  ," A logbook, callsign lookups, the band plan, the MUF, space weather, Moonbounce, spots, APRS, Morse code and station tools."
   ," tools/tools" ," Tools"
-  ," Calculators, graphs, ASCII and Unicode tables, electronics and radio tools, and a Morse code trainer."
-  ," games/games" ," Games"
-  ," Snake, Breakout, Lander, Blocks, 2048, Mines, Code breaker, Reversi, Klondike, Blackjack and Hangman."
+  ," Calculators, graphs, equations, statistics, units, dates, character tables and electronics, with a Smith chart."
   ," net/net" ," Internet"
-  ," Weather, news, stock prices, Wikipedia and a web browser for text. They need a Pico 2 W on Wi-Fi."
+  ," Weather, news, stock prices, Wikipedia, a web browser for text and gopher. They need a Pico 2 W on Wi-Fi."
   ," office/office" ," Office"
-  ," A text editor and a spreadsheet, keeping their files on the SD card."
+  ," A text editor, a spreadsheet, a calendar and a to-do list, keeping their files on the SD card."
+  ," files/filer" ," Files"
+  ," The files on the SD card: go through the folders, see a file as text or bytes, copy, rename and delete."
   ," world/world" ," World"
-  ," Clocks for cities around the world, and an atlas of the countries and their capitals."
+  ," Clocks for cities around the world, an atlas, sunrise and moonrise, the night sky, and earthquakes."
+  ," games/games" ," Games"
+  ," Arcade games, puzzles (Sudoku, Mines, 2048), cards (Klondike, FreeCell, Spider), chess, a capitals quiz and text adventures."
   0 C, 0 C, 0 C,
-6 CONSTANT #TILES
+8 CONSTANT #TILES
 
 \ ---------------------------------------------------------------- icons
 \ Each is drawn around a centre x y, about 56 pixels across
@@ -76,23 +80,44 @@ CREATE HOME-MENU
   BLACK COLOR  x y x 10 - y 6 - LINE  x 1- y x 11 - y 6 - LINE
   x y x 13 + y 9 - LINE  x y 1- x 13 + y 10 - LINE
   RED COLOR  x y 2 FILL-CIRCLE ;
+: RADIO-ICON ( x y -- )   \ a mast sending out waves
+  {: x y | r dx dy :}
+  LIGHT-GRAY COLOR
+  x y 18 - x 9 - y 24 + LINE  x y 18 - x 9 + y 24 + LINE
+  x 3 - y 3 - x 5 + y 9 + LINE  x 3 + y 3 - x 5 - y 9 + LINE
+  x 6 - y 12 + x 7 + y 24 + LINE  x 6 + y 12 + x 7 - y 24 + LINE
+  RED COLOR  x y 19 - 3 FILL-CIRCLE
+  CYAN COLOR
+  3 0 DO  I 7 * 9 + TO r
+    5 -4 DO  I S>F 10E0 F* DEG2RAD F*  FDUP FCOS r S>F F* F>S TO dx  FSIN r S>F F* F>S TO dy
+      x dx + y 19 - dy + 2 2 FILL-RECT  x dx - 1- y 19 - dy + 2 2 FILL-RECT
+    LOOP
+  LOOP ;
+: FOLDER-ICON ( x y -- )   \ a folder with a page in it
+  {: x y :}
+  ORANGE COLOR  x 26 - y 17 - 20 6 FILL-RECT  x 26 - y 13 - 52 34 FILL-RECT
+  WHITE COLOR  x 20 - y 19 - 38 26 FILL-RECT
+  GRAY COLOR  4 0 DO x 16 - y 14 - I 5 * + 30 2 FILL-RECT LOOP
+  YELLOW COLOR  x 26 - y 3 - 52 24 FILL-RECT
+  ORANGE COLOR  x 26 - y 3 - 52 24 RECT ;
 : ICON ( x y i -- )
-  CASE 0 OF SAT-ICON ENDOF 1 OF CALC-ICON ENDOF 2 OF PAD-ICON ENDOF
-    3 OF GLOBE-ICON ENDOF 4 OF DOC-ICON ENDOF 5 OF CLOCK-ICON ENDOF
+  CASE 0 OF SAT-ICON ENDOF 1 OF RADIO-ICON ENDOF 2 OF CALC-ICON ENDOF
+    3 OF GLOBE-ICON ENDOF 4 OF DOC-ICON ENDOF 5 OF FOLDER-ICON ENDOF
+    6 OF CLOCK-ICON ENDOF 7 OF PAD-ICON ENDOF
     >R 2DROP R> ENDCASE ;
 
 \ ---------------------------------------------------------------- the screen
 
-: TILE-XY ( i -- x y )  DUP 3 MOD 105 * 5 +  SWAP 3 / 116 * 16 + ;
+: TILE-XY ( i -- x y )  DUP 4 MOD 79 * 4 +  SWAP 4 / 116 * 16 + ;
 : TITLE-OF ( i -- c-addr u )  ENTRY 2DROP 2SWAP 2DROP ;
 : TILE ( i -- )
   DUP TILE-XY {: i x y :}
   i PICK# = IF NAVY ELSE DARK-GRAY THEN TO TILE-BG
-  TILE-BG COLOR  x y 100 110 FILL-RECT
-  i PICK# = IF CYAN COLOR  x y 100 110 RECT  x 1+ y 1+ 98 108 RECT THEN
-  x 50 + y 46 + i ICON
+  TILE-BG COLOR  x y 76 110 FILL-RECT
+  i PICK# = IF CYAN COLOR  x y 76 110 RECT  x 1+ y 1+ 74 108 RECT THEN
+  x 38 + y 46 + i ICON
   TILE-BG TEXT-BG !  i PICK# = IF YELLOW ELSE WHITE THEN COLOR
-  x 50 + y 90 + i TITLE-OF CTEXT  BLACK TEXT-BG ! ;
+  x 38 + y 90 + i TITLE-OF CTEXT  BLACK TEXT-BG ! ;
 : WRAPPED ( c-addr u row -- )   \ text in lines of up to 53 characters, from a row
   {: row :}
   BEGIN DUP WHILE
@@ -131,8 +156,8 @@ CREATE AUTO-BUF 258 ALLOT
   BLACK FILL-SCREEN BLACK TEXT-BG !  DRAW-TITLE
   #TILES 0 DO I TILE LOOP
   DRAW-ABOUT DRAW-STATUS
-  S" Arrows or 1-6 choose, Enter opens, P power-on, Esc" KEY-BAR ;
-: MOVE-TILE ( n -- )   \ to another tile, n along (3 is the next row)
+  S" Arrows or 1-8 choose, Enter opens, P power-on, Esc" KEY-BAR ;
+: MOVE-TILE ( n -- )   \ to another tile, n along (4 is the next row)
   PICK# DUP ROT + #TILES + #TILES MOD TO PICK#  TILE  PICK# TILE  DRAW-ABOUT ;
 VARIABLE TICKS
 : HOME-KEY ( -- key )   \ wait for a key, keeping the clock in the title bar right
@@ -177,8 +202,8 @@ VARIABLE TICKS
     HOME-KEY CASE
       K-LEFT OF -1 MOVE-TILE ENDOF
       K-RIGHT OF 1 MOVE-TILE ENDOF
-      K-UP OF -3 MOVE-TILE ENDOF
-      K-DOWN OF 3 MOVE-TILE ENDOF
+      K-UP OF -4 MOVE-TILE ENDOF
+      K-DOWN OF 4 MOVE-TILE ENDOF
       K-TAB OF 1 MOVE-TILE ENDOF
       K-ENTER OF CHOOSE END-APP-SCREEN EXIT ENDOF
       [CHAR] P OF TOGGLE-AUTOSTART ENDOF

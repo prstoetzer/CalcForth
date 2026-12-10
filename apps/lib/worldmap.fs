@@ -60,14 +60,33 @@ GET-CURRENT MAP-WORDS SET-CURRENT
   {: x0 y0 x1 y1 :}
   x0 MAP-X < x1 MAP-X < AND  x0 MAP-X MAP-W + < 0= x1 MAP-X MAP-W + < 0= AND OR
   y0 MAP-Y < y1 MAP-Y < AND OR  y0 MAP-Y MAP-H + < 0= y1 MAP-Y MAP-H + < 0= AND OR ;
-: MAP-SEG ( x0 y0 x1 y1 -- )  2OVER 2OVER OFF-MAP? IF 2DROP 2DROP ELSE LINE THEN ;
+: OUTCODE ( x y -- code )   \ which sides of the map a point is beyond
+  0 >R  DUP MAP-Y < IF R> 1 OR >R THEN  MAP-Y MAP-H + 1- > IF R> 2 OR >R THEN
+  DUP MAP-X < IF R> 4 OR >R THEN  MAP-X MAP-W + 1- > IF R> 8 OR >R THEN  R> ;
+: CLIP-LINE ( x0 y0 x1 y1 -- )   \ the part of a line on the map (Cohen-Sutherland)
+  {: x0 y0 x1 y1 | c0 c1 c x y :}
+  BEGIN
+    x0 y0 OUTCODE TO c0  x1 y1 OUTCODE TO c1
+    c0 c1 OR 0= IF x0 y0 x1 y1 LINE EXIT THEN
+    c0 c1 AND IF EXIT THEN
+    c0 IF c0 ELSE c1 THEN TO c
+    c 3 AND IF
+      c 1 AND IF MAP-Y ELSE MAP-Y MAP-H + 1- THEN TO y
+      x1 x0 - y y0 - * y1 y0 - / x0 + TO x
+    ELSE
+      c 4 AND IF MAP-X ELSE MAP-X MAP-W + 1- THEN TO x
+      y1 y0 - x x0 - * x1 x0 - / y0 + TO y
+    THEN
+    c c0 = IF x TO x0 y TO y0 ELSE x TO x1 y TO y1 THEN
+  AGAIN ;
+: MAP-SEG ( x0 y0 x1 y1 -- )  2OVER 2OVER OFF-MAP? IF 2DROP 2DROP ELSE CLIP-LINE THEN ;
 
 FVALUES LAT0 LON0 RHO BRG LAT1 PX PY
 0 VALUE LASTX  0 VALUE LASTY  0 VALUE FIRST?
 
 \ Join points with lines, but not across the edge of the map
 : LINE-TO ( x y -- )
-  OVER LASTX - ABS MAP-W 2/ <  FIRST? 0= AND IF 2DUP LASTX LASTY LINE THEN
+  OVER LASTX - ABS MAP-W 2/ <  FIRST? 0= AND IF 2DUP LASTX LASTY CLIP-LINE THEN
   TO LASTY TO LASTX  FALSE TO FIRST? ;
 
 : HLINE ( y -- )  MAP-X SWAP 2DUP SWAP MAP-W + 1- SWAP LINE ;
@@ -145,6 +164,22 @@ SET-CURRENT
   73 0 DO
     I 5 * 180 - S>F FDUP LON0 F- DEG2RAD F* FCOS FNEGATE LAT0 F/ FATAN RAD>DEG
     FSWAP LL>XY LINE-TO
+  LOOP ;
+
+\ The great circle from one place to another, the short way: the path of
+\ a radio signal, in the current colour
+FVALUES GA GB GD GX GY GZ
+: MAP-GC ( F: lat1 lon1 lat2 lon2 -- )
+  DEG2RAD F* TO PY  DEG2RAD F* TO PX  DEG2RAD F* TO LON0  DEG2RAD F* TO LAT0
+  LAT0 FSIN PX FSIN F*  LAT0 FCOS PX FCOS F* PY LON0 F- FCOS F* F+  -1E0 FMAX 1E0 FMIN FACOS TO GD
+  GD FSIN 1E-6 F< IF EXIT THEN
+  TRUE TO FIRST?
+  49 0 DO
+    I S>F 48E0 F/  FDUP 1E0 FSWAP F- GD F* FSIN GD FSIN F/ TO GA  GD F* FSIN GD FSIN F/ TO GB
+    LAT0 FCOS LON0 FCOS F* GA F*  PX FCOS PY FCOS F* GB F* F+ TO GX
+    LAT0 FCOS LON0 FSIN F* GA F*  PX FCOS PY FSIN F* GB F* F+ TO GY
+    LAT0 FSIN GA F*  PX FSIN GB F* F+ TO GZ
+    GZ GX GY FHYPOT FATAN2 RAD>DEG  GY GX FATAN2 RAD>DEG  LL>XY LINE-TO
   LOOP ;
 
 PREVIOUS

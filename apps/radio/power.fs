@@ -1,7 +1,7 @@
 \ power.fs -- power, voltage and decibels: watts, dBm, dBW, RMS, peak and
 \ peak-to-peak volts, current and dBuV at an impedance, with S-meter
 \ readings; decibels and ratios; a receiver's noise floor.
-\ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/power.fs  then  POWER
+\ A CalcForth radio tool: RADIO, or  INCLUDE apps/radio/power.fs  then  POWER
 
 REQUIRE apps/lib/form.fs
 REQUIRE apps/lib/radio.fs

@@ -26,8 +26,9 @@ the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
 - **Screen editor**: `EDIT file.fs` opens a full-screen editor with Forth syntax
   colouring, find, go-to-line, cut/copy/paste of lines; F5 saves and runs the file.
 - **SD card**: FAT32/exFAT with long file names, directories, the File-Access word
-  set, `INCLUDE`/`REQUIRE`, Forth blocks stored in a file, and shell words
-  (`LS CD PWD CAT CP MV RM MKDIR RMDIR DF`). `/forth/autoexec.fs` runs at start-up.
+  set, `INCLUDE`/`REQUIRE`, Forth blocks stored in a file, shell words
+  (`LS CD PWD CAT CP MV RM MKDIR RMDIR DF`), and `DIR-OPEN`/`DIR-READ` for
+  programs that read directories. `/forth/autoexec.fs` runs at start-up.
 - **Graphics**: pixels, lines, rectangles, circles, ellipses, triangles (outline
   and filled), bitmap blits and text anywhere on screen, in 16-bit colour.
 - **Sound**: tones and a background Music Macro Language player (`PLAY`) on the
@@ -119,17 +120,20 @@ into `/forth` on the SD card, then `INCLUDE apps/menu.fs` and `MENU`:
 | | What is there |
 |---|---|
 | [SatTrack](apps/sattrack/README.md) | tracks amateur satellites from AMSAT's orbital data: where a satellite is and where to point an antenna, its passes, Doppler-corrected frequencies, what is in the sky, and a map with its footprint; your location as a Maidenhead grid square |
-| [Tools](apps/tools/README.md) | scientific and programmer's calculators, graphs, ASCII and Unicode tables, Ohm's law, resistors, reactance, coils, antennas, SWR, L networks, power and dB, radio paths, HF propagation (MINIMUF, with solar data from NOAA), locators, and a Morse code trainer |
-| [Games](apps/games/README.md) | Snake, Breakout, Lander, Blocks, 2048, Mines, Code breaker, Reversi, Klondike, Blackjack and Hangman |
-| [Internet](apps/net/README.md) | on a Pico 2 W: the weather, news feeds, stock prices, Wikipedia and a web browser for text |
-| [Office](apps/office/README.md) | a text editor and a spreadsheet |
-| [World](apps/world/README.md) | a world clock with the night side on a map, and an atlas of the countries with their capitals and facts |
+| [Radio](apps/radio/README.md) | a logbook (ADIF, dupes, POTA and SOTA activations, contest numbers), callsigns from cty.dat with QRZ.com lookups, the US band plan, HF propagation (MINIMUF, with solar data from NOAA), space weather, moonbounce, and on a Pico 2 W a DX cluster, POTA and SOTA spots, PSKReporter and APRS; antennas, SWR, L networks, power and dB, radio paths, RF exposure, locators and a Morse code trainer |
+| [Tools](apps/tools/README.md) | scientific and programmer's calculators, graphs, an equation solver, statistics with curve fitting, units, dates, ASCII and Unicode tables, Ohm's law, resistors, SMD codes, reactance, coils, LC filters, the 555 timer and a Smith chart |
+| [Games](apps/games/README.md) | Snake, Breakout, Lander, Blocks, 2048, Mines, Code breaker, Sudoku, chess, Reversi, Klondike, FreeCell, Spider, Blackjack, Hangman, a capitals quiz, and text adventures (a Z-machine for Infocom and Inform story files) |
+| [Internet](apps/net/README.md) | on a Pico 2 W: the weather, news feeds, stock prices, Wikipedia, a web browser for text, and Gopher |
+| [Office](apps/office/README.md) | a text editor, a spreadsheet, a calendar and a to-do list |
+| [Files](apps/files/README.md) | the folders and files on the SD card: view, edit, copy, rename, move and delete |
+| [World](apps/world/README.md) | a world clock with the night side on a map, an atlas of the countries with their capitals and facts, the latest earthquakes, an almanac of the Sun and the Moon, and a star chart |
 
 The [library](apps/lib/README.md) has words for dates, times and time
 zones, the Sun and the Moon, satellite orbits (SGP4 and SDP4), AMSAT GP and
 TLE data, passes and Doppler shift, Maidenhead grid squares, a world map,
-HF propagation, screens, menus and worksheets, UTF-8, HTML and JSON,
-fetching from the web, and numbers as text.
+HF propagation, callsigns (cty.dat and QRZ.com), screens, menus and
+worksheets, playing cards, UTF-8, HTML and JSON, fetching from the web and
+talking to servers over TCP, and numbers as text.
 
 ## Keys
 

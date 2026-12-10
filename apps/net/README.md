@@ -1,7 +1,9 @@
 # Internet
 
 Programs that fetch from the Internet: the weather, news, stock prices,
-Wikipedia and a web browser for text. They need a Pico 2 W on Wi-Fi: set
+Wikipedia, a web browser for text and a Gopher client; the menu also
+has the earthquakes from the World programs, and the space weather and
+spotting programs from the [Radio](../radio/README.md) programs. They need a Pico 2 W on Wi-Fi: set
 it up once with `WIFI-SETUP` at the prompt, and CalcForth joins the network
 at each start. Without Wi-Fi they show what they fetched last, from the SD
 card. Open them from the Internet tile of the [menu](../README.md), or on
@@ -92,3 +94,16 @@ JavaScript, so pages made by scripts show little; sites with a text
 version (`text.npr.org`, `lite.cnn.com`) work best. A page goes to the SD
 card as it comes (`apps/net/page.txt`), so long ones fit, and up to 500
 links are numbered.
+
+## Gopher
+
+![A Gopher menu (a made-up one)](images/gopher.png)
+
+`GOPHER` reads gopherspace, the Internet's menus of text from before the
+web, which enthusiasts still keep up. Each line of a menu is marked with
+what it leads to: **dir** another menu, **txt** a text to read, **ask** a
+search, **web** a web address, **bin** a file to save (Y saves it in
+`apps/net`). Enter follows a line, Backspace or Left goes back, **G** goes
+to an address (`gopher://host:port/1selector`, where the 1 is the type: 1
+a menu, 0 a text), **H** goes home (gopher.floodgap.com), **A** adds a
+bookmark to `apps/net/gopher.bm` and **B** lists them.

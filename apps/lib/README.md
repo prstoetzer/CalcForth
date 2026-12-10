@@ -36,6 +36,13 @@ that works with `MARKER`. The [apps](../README.md) are built from them.
 | `files.fs` | a list of the files used last to choose from, and saving through a temporary file | screen | 3 KB |
 | `game.fs` | what the games share: steady frames, big digits, best scores | screen | 4 KB |
 | `minimuf.fs` | MINIMUF 3.5: the maximum usable frequency of an HF path | util | 4 KB |
+| `station.fs` | your station for the radio programs: callsign, grid square, logins, kept in `apps/radio/station.cfg` | maidenhead | 3 KB |
+| `cty.fs` | a callsign's DXCC entity, zones and place, from AD1C's `cty.dat` on the SD card | util | 6 KB |
+| `qrz.fs` | a callsign's record from QRZ.com's XML service, on a Pico 2 W | text, web, station | 5 KB |
+| `tcp.fs` | a line at a time over TCP, as a DX cluster, APRS-IS and Gopher talk, without waiting | web | 6 KB |
+| `jsonfile.fs` | JSON too big for memory, an object at a time from a file | json | 2 KB |
+| `places.fs` | a place typed in: a locator, a latitude and longitude, or a city with its time zone | screen, maidenhead | 2 KB |
+| `cards.fs` | playing cards for patience games: piles, moves taken back, cards drawn | game | 3 KB |
 
 Each file loads the ones it needs with `REQUIRE`, using paths that start
 at `apps/`, so run your program from the folder that holds `apps` (`/forth`
@@ -352,6 +359,8 @@ choose; a 2:1 rectangle keeps the proportions.
 | `MAP-DARK` | ( F: jd -- ) | the night side filled in the current colour (draw it before the grid and coastline) |
 | `MAP-VIEW` `MAP-WHOLE` | ( west north span-x span-y -- ) ( -- ) | show part of the world (tenths of a degree), or all of it |
 | `XY>LL` `ON-MAP?` | ( x y -- ) ( F: -- lat lon ) ( x y -- flag ) | a pixel to a place; is a pixel on the map? |
+| `MAP-GC` | ( F: lat1 lon1 lat2 lon2 -- ) | the great circle between two places, the short way: a radio path |
+| `CLIP-LINE` | ( x0 y0 x1 y1 -- ) | the part of a line that is on the map |
 | `DRAW-FILE` | ( c-addr u -- ) | lines from a file like `world.dat`, such as `apps/world/coast.dat` and `borders.dat` |
 | `FREE-WORLD` | ( -- ) | give the coastline's heap memory back |
 | `WORLD-FILE` | ( -- c-addr ) | the coastline file, a counted string |
@@ -459,10 +468,69 @@ BUF SWAP S" results.0.name" JSON-PATH IF  PAD 80 JSON$ TYPE  THEN
 24 0 DO  12E0 10E0 I S>F 72E0 MINIMUF  I . F. CR  LOOP     \ a day's MUFs
 ```
 
+## station.fs, cty.fs and qrz.fs
+
+The radio programs share your station's settings, from the file
+`apps/radio/station.cfg` (the Radio menu's My station writes it).
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `STATION-LOAD` `STATION-SAVE` | ( -- ) ( -- ior ) | read the settings, or write them |
+| `MY-CALL` `MY-GRID` | ( -- c-addr u ) | your callsign and grid square (blank if not set) |
+| `MY-QTH` | ( -- flag ) ( F: -- lat lon \| ) | where you are: the grid square, or else SatTrack's location |
+| `QRZ-USER` `QRZ-PASS` `APRS-PASS` | ( -- c-addr u ) | logins |
+| `CLUSTER-HOST` `CLUSTER-PORT` `APRS-RANGE` | ( -- c-addr u ) ( -- n ) ( -- km ) | the DX cluster, and how far APRS looks |
+| `SETTING!` | ( c-addr u i -- ) | change setting i (0 the call, 1 the grid, 2 and 3 the QRZ.com login, 4 the cluster, 5 the APRS-IS passcode, 6 its range) |
+| `CTY-FIND` | ( c-addr u -- flag ) | a callsign's entity, into the words below; false if not found (`CTY-WHY`: 1 no file, 2 not found, 3 at sea) |
+| `CTY-NAME` `CTY-PFX` `CTY-CONT` | ( -- c-addr ) | its name, main prefix and continent, counted strings |
+| `CTY-CQ` `CTY-ITU` | ( -- n ) | its zones |
+| `CTY-LAT` `CTY-LON` `CTY-UTC` | ( F: -- r ) | where it is (north and east positive), and its hours ahead of UTC |
+| `CTY-FILE` | ( -- c-addr ) | the file, a counted string: `apps/radio/cty.dat` |
+| `QRZ-LOOKUP` | ( c-addr u -- ior ) | a callsign's record; 0 when it came (it logs in first, and again when the session runs out) |
+| `QRZ-FIELD` | ( c-addr u -- c-addr' u' ) | a field of the record, by its name in QRZ.com's XML (`fname`, `addr2`, `grid`, `qslmgr`...), or nothing |
+| `QRZ-ERROR$` | ( ior -- c-addr u ) | what went wrong, in words |
+
+On a Pico, which has no Wi-Fi, `qrz.fs` loads only stand-ins for these
+four words, which say that QRZ.com needs a Pico 2 W, to leave its 26 KB
+(with the text and web libraries) to the program.
+
+## tcp.fs
+
+A program that talks to a server a line at a time (a DX cluster, APRS-IS,
+Gopher) opens one connection, sends lines, and takes the lines that come
+when it likes, so it can watch the keys meanwhile.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `TCP-OPEN` | ( c-addr u port -- ior ) | connect to a host |
+| `TCP-SEND` | ( c-addr u -- ior ) | a line, with CR LF after it |
+| `TCP-LINE?` | ( -- c-addr u true \| false ) | a line, if a whole one has come; a prompt that does not end (`login: `) comes after a second and a half, with `TCP-PROMPT?` true |
+| `TCP-WAIT-LINE` | ( ms -- c-addr u true \| false ) | the next line, waiting up to ms |
+| `TCP-OPEN?` | ( -- flag ) | still connected? |
+| `TCP-CLOSE` | ( -- ) | close it |
+| `FAKE-TCP` | ( host u file u -- ) | on the computer: a host that sends a file's lines instead; the last line sent is kept in `TCP-SENT` |
+
+## jsonfile.fs, places.fs and cards.fs
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `JSON-EACH-FILE` | ( c-addr u depth xt -- ior ) | hand each object or array at a depth in a JSON file to xt ( c-addr u -- flag ), which reads it with `json.fs` and gives true to go on: depth 1 for the items of `[ {..}, {..} ]`, 2 for those one level down |
+| `JSON-EACH` | ( fileid depth xt -- ) | the same, for a file already open |
+| `PLACE?` | ( c-addr u -- flag ) ( F: -- lat lon \| ) | a place typed in: `FN31pr`, `51.5 -0.1`, or a city's name from `apps/world/cities.dat` (chosen from a list when there are several); `PLACE-NAME` holds its name and `PLACE-TZ` a city's time-zone rule |
+| `USE-PILES` | ( addr n size -- ) | n piles of up to size - 1 cards, in memory of yours |
+| `PUSH` `POP` `TOP@` `CARD@` `#CARDS` | ( c n -- ) ( n -- c ) ( n -- c ) ( n i -- c ) ( n -- u ) | cards on and off pile n |
+| `SHIFT` | ( src dst i -- ) | the cards from place i of one pile onto another |
+| `RANK` `SUIT` `RED?` `DOWN?` `RANK$` | ( c -- n ) ... | a card (0 to 51, ace first, spades, hearts, diamonds, clubs; 128 more when face down) |
+| `SHUFFLE` `TURN-UP` | ( n -- ) | shuffle a pile; turn its top card up |
+| `USE-UNDO` `SNAPSHOT` `UNDO` | ( addr n cards -- ) ( -- ) ( -- flag ) | keep the piles before each move, and go back |
+| `CARD-AT` `FRAME-AT` | ( c x y -- ) ( x y color -- ) | draw a card (face up or down), or a frame round one |
+
 ## Testing
 
 `tests/apps/run.sh build/host32/calcforth` checks these words against
 reference values from the Python `sgp4` and PyEphem packages
 (`tests/apps/make-reference.py` makes them), the tz database and an
-independent transcription of MINIMUF, then the spreadsheet's formulas;
-`make test` runs it.
+independent transcription of MINIMUF; then the spreadsheet's formulas,
+the tools' and games' own working (`tests/apps/programs.fs`), and the
+radio programs' (`tests/apps/radio.fs`, with the made-up `cty.dat` and
+QRZ.com answers in `tests/apps/data`). `make test` runs it.

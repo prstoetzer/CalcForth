@@ -1,7 +1,7 @@
 \ cw.fs -- Morse code: learn it by the Koch method, copy random callsigns,
 \ and send what you type, at your speed and tone. The settings are kept in
-\ apps/tools/cw.cfg.
-\ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/cw.fs  then  CW
+\ apps/radio/cw.cfg.
+\ A CalcForth radio tool: RADIO, or  INCLUDE apps/radio/cw.fs  then  CW
 
 REQUIRE apps/lib/form.fs
 DECIMAL
@@ -41,7 +41,7 @@ CODES :---... ;-.-.-. =-...- +.-.-. --....- _..--.- ".-..-. $...-..- @.--.-.
 5 VALUE GROUP       \ characters in a group
 10 VALUE GROUPS     \ groups in a run
 
-: CW-FILE ( -- c-addr u )  S" apps/tools/cw.cfg" ;
+: CW-FILE ( -- c-addr u )  S" apps/radio/cw.cfg" ;
 : SAVE-CW ( -- )
   CW-FILE W/O CREATE-FILE IF DROP EXIT THEN >R
   $CLEAR WPM N>$ $+ BL $C+ FWPM N>$ $+ BL $C+ PITCH N>$ $+ BL $C+

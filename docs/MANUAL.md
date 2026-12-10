@@ -296,6 +296,28 @@ Shell words parse their arguments from the input line:
 | `FILE-EXISTS?` ( c-addr u -- flag ) | does a file exist? |
 | `MOUNT` ( -- flag ), `UNMOUNT` ( -- ) | mount or release the card |
 
+### Reading a directory
+
+A program reads a directory's names one at a time, much as it reads the
+lines of a file. Up to three directories can be open at once.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `DIR-OPEN` | ( c-addr u -- dirid ior ) | open a directory; an empty name is the current one |
+| `DIR-READ` | ( c-addr u1 dirid -- u2 flag ior ) | the next name into the buffer, as `READ-LINE` gives a line: flag is false when there are no more; `.` and `..` are left out |
+| `DIR-INFO` | ( dirid -- ud time flag ) | the entry just read: its size, when it was last changed (FAT's date and time: year − 1980, month and day in the top 16 bits, hours, minutes and seconds / 2 below; 0 if not known), and true for a directory |
+| `DIR-CLOSE` | ( dirid -- ior ) | close it |
+
+```forth
+CREATE NAME 64 ALLOT
+: FILES ( -- )   \ the names in the current directory, with their sizes
+  S" " DIR-OPEN THROW >R
+  BEGIN NAME 64 R@ DIR-READ THROW WHILE
+    NAME SWAP TYPE SPACE  R@ DIR-INFO IF ." (dir)" 2DROP DROP ELSE DROP D. THEN CR
+  REPEAT DROP
+  R> DIR-CLOSE THROW ;
+```
+
 ### Blocks
 
 Blocks are kept in a file, `blocks.fb` in the current directory unless `USE`

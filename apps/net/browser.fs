@@ -468,7 +468,7 @@ CREATE MNAME 48 ALLOT   CREATE MLINE 320 ALLOT
   0 TO LIST-TOP  0
   BEGIN
     BLACK FILL-SCREEN BLACK TEXT-BG !  S" Web browser" TITLE-BAR
-    S" Enter opens it   A adds a bookmark   D drops one   Esc" KEY-BAR
+    S" Enter opens it  A adds a bookmark  D drops one  Esc" KEY-BAR
     1 TO LIST-H  2 TO LIST-ROW  21 TO LIST-ROWS
     #MARKS 2 + SWAP ['] HOME-ROW LIST-PICK
     CASE

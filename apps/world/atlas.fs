@@ -130,7 +130,7 @@ CREATE REC-LINE 260 ALLOT   CREATE REC-TZ 64 ALLOT
 : LAND-ROW ( i row -- )  {: i row :} 0 row S"  " AT-TEXT  1 row i LAND$ 52 AT-FIELD ;
 : PICK-LAND ( first -- )   \ from a list of all of them; a letter jumps to it
   BLACK FILL-SCREEN  S" Countries and territories" TITLE-BAR
-  S" Up/Down choose, a letter jumps, Enter takes it, Esc back" KEY-BAR
+  S" Up/Down, a letter jumps, Enter takes it, Esc back" KEY-BAR
   1 TO LIST-H  2 TO LIST-ROW  21 TO LIST-ROWS  0 TO LIST-TOP
   BEGIN
     #LANDS SWAP ['] LAND-ROW LIST-PICK

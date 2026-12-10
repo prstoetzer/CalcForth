@@ -1,7 +1,7 @@
 \ lmatch.fs -- L networks: the two ways to match a load (resistance and
 \ reactance) to a source resistance with one coil or capacitor in series
 \ and one across the line.
-\ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/lmatch.fs  then  LMATCH
+\ A CalcForth radio tool: RADIO, or  INCLUDE apps/radio/lmatch.fs  then  LMATCH
 
 REQUIRE apps/lib/form.fs
 DECIMAL

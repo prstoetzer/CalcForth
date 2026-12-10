@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<QRZDatabase version="1.34" xmlns="http://xmldata.qrz.com">
+  <Callsign>
+    <call>W9XYZ</call>
+    <dxcc>291</dxcc>
+    <fname>Pat</fname>
+    <name>Example</name>
+    <addr1>123 Sample Road</addr1>
+    <addr2>Springfield</addr2>
+    <state>IL</state>
+    <zip>62701</zip>
+    <country>United States</country>
+    <lat>39.781</lat>
+    <lon>-89.650</lon>
+    <grid>EM59dt</grid>
+    <county>Sangamon</county>
+    <class>E</class>
+    <expdate>2031-05-01</expdate>
+    <qslmgr>Bureau &amp; direct</qslmgr>
+    <email>pat@example.com</email>
+    <eqsl>1</eqsl>
+    <lotw>1</lotw>
+    <mqsl>0</mqsl>
+    <cqzone>4</cqzone>
+    <ituzone>8</ituzone>
+  </Callsign>
+  <Session>
+    <Key>0123456789abcdef0123456789abcdef</Key>
+    <Count>13</Count>
+    <SubExp>Thu Jan 1 00:00:00 2027</SubExp>
+    <GMTime>Thu Dec 10 14:00:01 2026</GMTime>
+  </Session>
+</QRZDatabase>

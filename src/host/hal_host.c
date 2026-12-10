@@ -583,11 +583,16 @@ bool fs_readdir(void *dh, fs_dirent_t *e) {
     if (stat(full, &st) == 0) {
         e->is_dir = S_ISDIR(st.st_mode);
         e->size = (uint64_t)st.st_size;
+        struct tm tm;
+        localtime_r(&st.st_mtime, &tm);
+        e->mtime = tm.tm_year < 80 ? 0
+                 : ((uint32_t)(((tm.tm_year - 80) << 9) | ((tm.tm_mon + 1) << 5) | tm.tm_mday) << 16) |
+                   (uint32_t)((tm.tm_hour << 11) | (tm.tm_min << 5) | (tm.tm_sec / 2));
     } else {
         e->is_dir = false;
         e->size = 0;
+        e->mtime = 0;
     }
-    e->mtime = 0;
     return true;
 }
 void fs_closedir(void *dh) {

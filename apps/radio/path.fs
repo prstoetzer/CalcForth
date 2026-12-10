@@ -1,6 +1,6 @@
 \ path.fs -- radio paths: free-space loss, delay and Fresnel zone; a link
 \ budget; the radio horizon.
-\ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/path.fs  then  PATH
+\ A CalcForth radio tool: RADIO, or  INCLUDE apps/radio/path.fs  then  PATH
 
 REQUIRE apps/lib/form.fs
 REQUIRE apps/lib/radio.fs

@@ -31,7 +31,7 @@ BEGIN-STRUCTURE /ROW
   FFIELD: ROW>VAL
   FIELD: ROW>KIND   FIELD: ROW>FMT   FIELD: ROW>STAMP  FIELD: ROW>SET
   FIELD: ROW>LABEL  FIELD: ROW>#LABEL  FIELD: ROW>UNIT  FIELD: ROW>#UNIT
-  FIELD: ROW>NAMES  FIELD: ROW>#NAMES  FIELD: ROW>PARSE
+  FIELD: ROW>NAMES  FIELD: ROW>#NAMES  FIELD: ROW>PARSE  FIELD: ROW>ASIS
 END-STRUCTURE
 21 CONSTANT MAX-ROWS
 CREATE SHEET-ROWS MAX-ROWS /ROW * ALLOT
@@ -104,6 +104,8 @@ DEFER SHEET-HELP ( -- )            \ ? and F1
 : CHOICE! ( i n -- )  SWAP S>F ROW ROW>VAL F! ;
 : PARSER! ( xt n -- )  ROW ROW>PARSE ! ;   \ how typed text becomes the row's value:
                                            \ xt ( c-addr u -- flag ) ( F: -- r | )
+: AS-SHOWN ( n -- )  TRUE SWAP ROW ROW>ASIS ! ;   \ Enter edits the text shown, which
+                                                 \ the row's parser takes back
 : SHEET-NOTE ( c-addr u -- )  SHEET-MSG 54 PLACE-MAX ;   \ shown under the rows
 
 \ Lengths: shown in metres and feet (millimetres and inches below a metre),
@@ -223,6 +225,7 @@ DEFER SHEET-HELP ( -- )            \ ? and F1
 : EDIT-CURRENT ( -- )   \ Enter: start from what is there
   SEL-ROW KIND ROW-TEXT = IF SEL-ROW TEXT$ EDIT-TEXT EXIT THEN
   SEL-ROW SET? 0= IF 0 0 EDIT-ROW EXIT THEN
+  SEL-ROW ROW ROW>ASIS @ IF <$ SEL-ROW $VALUE DROP $> TRIM EDIT-ROW EXIT THEN
   SEL-ROW ROW ROW>FMT @ 1000 U> IF SEL-ROW VAL 6 PLAIN$ EDIT-ROW EXIT THEN   \ just the number
   <$ SEL-ROW $VALUE DUP BL = IF DROP ELSE $C+ THEN $> EDIT-ROW ;
 : CLEAR-CURRENT ( -- )

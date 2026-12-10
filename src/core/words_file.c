@@ -581,6 +581,97 @@ static void w_ls(void) {
     forth_cr();
 }
 
+/* ---------------- directories, for programs ----------------
+ * DIR-OPEN ( c-addr u -- dirid ior )   "" is the current directory
+ * DIR-READ ( c-addr u1 dirid -- u2 flag ior )   the next name, as READ-LINE
+ * DIR-INFO ( dirid -- ud mtime flag )   the entry just read: its size, its
+ *          time (FAT: date<<16 | time, 0 if not known), whether a directory
+ * DIR-CLOSE ( dirid -- ior )
+ */
+#define NDIRID 3
+static struct {
+    void *d;
+    fs_dirent_t e;
+} dirids[NDIRID];
+
+static int dirid_index(cell id) {
+    return (id >= 1 && id <= NDIRID && dirids[id - 1].d) ? (int)id - 1 : -1;
+}
+
+static void w_dir_open(void) {
+    cell n = pop();
+    const char *p = cstr_tmp((const char *)pop(), n);
+    if (!fs_ready()) {
+        push(0);
+        push(ERR_NO_MEDIA);
+        return;
+    }
+    for (int i = 0; i < NDIRID; i++)
+        if (!dirids[i].d) {
+            void *d = fs_opendir(n ? p : ".");
+            if (!d) {
+                push(0);
+                push(ERR_NO_FILE);
+                return;
+            }
+            dirids[i].d = d;
+            memset(&dirids[i].e, 0, sizeof dirids[i].e);
+            push(i + 1);
+            push(0);
+            return;
+        }
+    push(0);
+    push(ERR_OPEN_FILE);
+}
+
+static void w_dir_read(void) {
+    int i = dirid_index(pop());
+    cell u = pop();
+    char *a = (char *)pop();
+    if (i < 0) {
+        push(0);
+        push(0);
+        push(ERR_READ_FILE);
+        return;
+    }
+    fs_dirent_t *e = &dirids[i].e;
+    for (;;) {
+        if (!fs_readdir(dirids[i].d, e)) {
+            push(0);
+            push(0);
+            push(0);
+            return;
+        }
+        if (!(e->name[0] == '.' && (e->name[1] == 0 || (e->name[1] == '.' && e->name[2] == 0)))) break;
+    }
+    cell n = (cell)strlen(e->name);
+    if (n > u) n = u;
+    memcpy(a, e->name, (size_t)n);
+    push(n);
+    push(-1);
+    push(0);
+}
+
+static void w_dir_info(void) {
+    int i = dirid_index(pop());
+    uint64_t size = i < 0 ? 0 : dirids[i].e.size;
+    push((cell)(ucell)size);
+    push(sizeof(cell) >= 8 ? 0 : (cell)(ucell)(size >> 32));
+    push(i < 0 ? 0 : (cell)dirids[i].e.mtime);
+    push(i >= 0 && dirids[i].e.is_dir ? -1 : 0);
+}
+
+static void w_dir_close(void) {
+    int i = dirid_index(pop());
+    if (i < 0) {
+        push(ERR_CLOSE_FILE);
+        return;
+    }
+    fs_closedir(dirids[i].d);
+    dirids[i].d = NULL;
+    push(0);
+}
+
 static void w_cd(void) {
     const char *path = parse_path("/");
     need_fs();
@@ -891,6 +982,10 @@ const cword_t file_words[] = {
     {"INCLUDE", w_include, 0},
     {"REQUIRED", w_required, 0},
     {"REQUIRE", w_require, 0},
+    {"DIR-OPEN", w_dir_open, 0},
+    {"DIR-READ", w_dir_read, 0},
+    {"DIR-INFO", w_dir_info, 0},
+    {"DIR-CLOSE", w_dir_close, 0},
     {"LS", w_ls, 0},
     {"DIR", w_ls, 0},
     {"CD", w_cd, 0},

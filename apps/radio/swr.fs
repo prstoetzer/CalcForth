@@ -1,7 +1,7 @@
 \ swr.fs -- SWR and feed lines: SWR, reflection coefficient, return loss
 \ and mismatch loss from any one of them or from a load impedance; and a
 \ feed line's loss, with the extra loss the SWR brings.
-\ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/swr.fs  then  SWR
+\ A CalcForth radio tool: RADIO, or  INCLUDE apps/radio/swr.fs  then  SWR
 
 REQUIRE apps/lib/form.fs
 DECIMAL

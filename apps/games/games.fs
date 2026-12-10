@@ -19,11 +19,19 @@ CREATE GAME-MENU
   ," merge" ," 2048" ," slide and join the tiles"
   ," mines" ," Mines" ," clear the field by logic"
   ," codebreak" ," Code breaker" ," find the hidden colours"
-  ," " ," Board, cards and words" ," "
+  ," sudoku" ," Sudoku" ," one to nine in every row"
+  ," " ," Board games" ," "
+  ," chess" ," Chess" ," play the PicoCalc"
   ," reversi" ," Reversi" ," outflank the PicoCalc"
+  ," " ," Cards" ," "
   ," klondike" ," Klondike" ," patience: build up the suits"
+  ," freecell" ," FreeCell" ," patience with four free cells"
+  ," spider" ," Spider" ," patience: runs from king to ace"
   ," blackjack" ," Blackjack" ," beat the dealer to 21"
+  ," " ," Words and stories" ," "
   ," hangman" ," Hangman" ," guess the word"
+  ," quiz" ," Capitals quiz" ," countries and their capitals"
+  ," zmachine" ," Adventures" ," play Infocom-style story files"
   0 C, 0 C, 0 C,
 
 : GAMES ( -- )  GAME-MENU S" apps/games/" S" Games" LAUNCHER ;

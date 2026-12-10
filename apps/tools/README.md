@@ -15,63 +15,82 @@ TOOLS
 | Calculator | `CALC` | a scientific RPN calculator with the stack in view: SI prefixes (`4k7`, `100n`), `sin`, `sqrt`, `par` and the rest, and any CalcForth word |
 | Programmer's calc | `PROG` | RPN as on the HP-16C: whole numbers of 1 to 64 bits, signed or not, in hex, decimal, octal or binary, with the bits, the character and the IEEE float of X |
 | Graphs | `GRAPH` | plots y = f(x), written as the calculator takes it (`x sin x /`), and finds roots, maxima and minima, slopes and areas |
+| Equations | `SOLVE` | every root of a polynomial, complex ones too; the roots of any f(x) = 0 in a range; up to six linear equations, with the determinant |
+| Statistics | `STATS` | the mean, median, quartiles and standard deviations of a list; for pairs, a linear, quadratic, exponential, power or logarithmic fit with r and R squared; plots; CSV files |
+| Units | `UNITS` | a value in one unit, in all the others of its kind: 14 kinds, from lengths and temperatures to data and fuel economy |
+| Dates | `DATES` | the days, weeks, months and weekdays between two dates; a date plus years, months and days; a date's weekday, ISO week, Julian day, Unix time and Easter |
 | ASCII table | `ASCII` | each code in four bases, its name, how to type it, and the PicoCalc's characters 128 to 255 |
 | Unicode | `UNICODE` | a Unicode character map: browse by block, find characters by name, and see each one's UTF-8, UTF-16 and escapes |
 | Ohm's law | `OHM` | any two of volts, amps, ohms and watts give the other two |
 | Resistors | `RESISTOR` | the nearest E-series value and its colour bands, a divider from standard values, series and parallel |
+| SMD codes | `SMD` | what the code on a surface-mount resistor, capacitor or coil means (3 and 4 digits, R and N, EIA-96, EIA-198), and the codes for a value |
 | Reactance | `LC` | LC resonance, reactances, RC and L/R time constants and corner frequencies |
 | Coils | `COIL` | turns on toroid cores for an inductance, and air-core coils |
-| Antennas | `ANTENNA` | dipoles, verticals and loops for a frequency, and lengths in feed line |
-| SWR and coax | `SWR` | SWR, return loss and mismatch loss from each other or from a load, and feed-line loss |
-| L networks | `LMATCH` | the two ways to match a load with one coil or capacitor in series and one across |
-| Power and dB | `POWER` | watts, dBm, volts and S units at an impedance; ratios in dB; a receiver's noise floor |
-| Radio paths | `PATH` | free-space loss, delay and Fresnel zone; a link budget; the radio horizon |
-| Propagation | `MUF` | the highest usable frequency on an HF path, hour by hour (MINIMUF), with solar data from NOAA |
-| Locators | `GRID` | two places as Maidenhead locators or latitude and longitude: distance, bearings both ways, sunrise and sunset |
-| Morse code | `CW` | a Koch-method trainer, random callsigns to copy, and sending what you type |
+| Filters | `FILTER` | LC low-pass, high-pass and band-pass filters, Butterworth or Chebyshev, up to 9 parts: the parts' values and a plot of the loss |
+| 555 timer | `NE555` | an astable's resistors from any two of R1, R2, frequency and duty cycle (with or without a diode), and a monostable's pulse |
+| Smith chart | `SMITH` | a load on the chart, its SWR and reflection, and a match built a step at a time from parts and lengths of line |
+
+The radio tools (antennas, SWR, L networks, power, paths, propagation,
+locators and Morse code) are in the [Radio](../radio/README.md) menu.
 
 Many tools are worksheets: Up and Down choose a row, typing a value and
 Enter puts it in, Left and Right change a choice, Del clears a value, and
 the rest is worked out at once. Values can have SI prefixes (`4k7` or
 `4.7k`, `100n`). `?` shows the keys.
 
-## Propagation
+## Equations
 
-![MUF from Washington, D.C. to London](images/muf.png)
+`SOLVE` has three kinds of problem; Tab goes from one to the next, and the
+answers follow each change.
 
-`MUF` shows, for a path, the maximum usable frequency (yellow) through the
-day in UTC, and the optimum working frequency, 85% of it (green), against
-the amateur bands. Left and Right choose an hour; below the chart are the
-best band at that hour and the highest one open.
+- **Polynomial**: the coefficients from the highest power down, so
+  `1 0 -2` is x² − 2. All its roots, real and complex, by the
+  Durand–Kerner method; roots at 0 are taken out first.
+- **f(x) = 0**: a formula as the calculator and the plotter take it
+  (`x cos x -` is cos x − x), and a range. The range is cut into 400
+  steps; each change of sign is halved down to its root (poles, where the
+  sign changes through infinity, are passed over), and a low point that
+  touches 0 is a root too. Angles are in radians; put `deg` first for
+  degrees.
+- **Linear equations**: up to six, each as its coefficients and then the
+  right-hand side (`2 1 -1 8` is 2x₁ + x₂ − x₃ = 8). Gauss–Jordan
+  elimination, with the determinant; it says so when there is no single
+  answer.
 
-- **T** sets the place to reach: a Maidenhead locator (`JO01`), a latitude
-  and longitude (`51.5 -0.1`), or a city's name, chosen from the 540 cities
-  of the world clock. **F** sets where you are; it starts at SatTrack's
-  location.
-- **U** fetches the solar data from NOAA's Space Weather Prediction Center
-  on a Pico 2 W: today's 10.7 cm solar flux, the smoothed sunspot number
-  NOAA predicts for the month, and the planetary K index. They are kept in
-  `apps/tools/solar.txt` for use without Wi-Fi. **S** and **N** type a flux
-  or a sunspot number in instead.
-- **M** chooses what the prediction works from: today's flux (turned into a
-  sunspot number, by the usual relation) or the month's sunspot number.
-  The model was made for the second; the first follows the Sun from day to
-  day. **D** predicts for another date.
+## Statistics
 
-MINIMUF 3.5 is R. B. Rose's model for the US Navy, published for radio
-amateurs in QST in December 1982. It looks at the F2 layer about 2000 km
-from each end of the path, from the time of day, the season and the
-sunspot number. Its MUFs are monthly medians, so on half the days the real
-MUF is higher; it knows nothing of sporadic E or of the absorption that
-closes the low bands by day, and a magnetic storm (Kp 5 or more) can close
-a path it shows open. The steps follow David L. Mills's C version, whose
-notice is in `apps/lib/minimuf.fs`.
+![Statistics of a made-up CSV file, with a straight line fitted](images/stats.png)
 
-## Morse code
+Type a number to add it to the list, or two (`12.5, 3` or `12.5 3`) to add
+a pair. The list is kept in `apps/tools/stats.csv`; **I** reads the columns
+of any CSV file. **F** chooses the fit for the pairs, **Tab** plots the
+pairs with the fit (or, for a list, how its numbers are spread), and **P**
+gives the y the fit predicts for an x. The standard deviation is shown
+both ways, dividing by n − 1 (a sample) and by n; the quartiles are the
+medians of the lower and upper halves.
 
-`CW` has four parts: **K** the Koch method (groups of the characters
-learned so far, at full speed; when you copy 90% or more right, + adds the
-next character), **C** random callsigns to copy, **S** sending what you
-type, and **T** a table of the code. **O** sets the speed, the Farnsworth spacing,
-the tone, the Koch level and the groups' length; they are kept in
-`apps/tools/cw.cfg`.
+## Filters
+
+![A 5-part Chebyshev low-pass filter for 40 m](images/filter.png)
+
+`FILTER` designs ladders of coils and capacitors between equal source and
+load impedances: low-pass, high-pass or band-pass, Butterworth (flat, 3 dB
+down at the cutoff) or Chebyshev (steeper, with ripple in the pass band),
+of 1 to 9 parts, starting with a part across the line (pi) or in series
+(T). It lists each part's value from the source end, and the loss an
+octave beyond the cutoff; an even-order Chebyshev filter needs the load
+it shows. In a band-pass filter each part becomes a tuned pair. **P**
+plots the loss. Use the nearest standard values: the plot shows the
+design, not the parts.
+
+## Smith chart
+
+![A match on the Smith chart (made-up values)](images/smith.png)
+
+**Z** types the load (`25-j30` or `25 -30`), and the chart shows it with
+its SWR circle, return loss, reflection and admittance. **S** adds a part in
+series and **P** one across the line (`120nH`, `56pF`, or a reactance such
+as `j25`), and **T** a length of line in electrical degrees; each step is
+drawn from where the last one ended, and the aim is the centre. **U**
+takes the last step back, **F** sets the frequency and **0** the
+impedance of the line and chart.

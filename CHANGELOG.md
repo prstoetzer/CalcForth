@@ -4,6 +4,9 @@
 
 New:
 
+- `DIR-OPEN`, `DIR-READ`, `DIR-INFO` and `DIR-CLOSE` read a directory's
+  names, sizes and dates from a program, as `READ-LINE` reads a file's
+  lines (docs/MANUAL.md, section 6). The Files program uses them.
 - `make book` typesets the tutorial book as a PDF, with contents, page
   references between the exercises and the answers, and highlighted
   listings (docs/book/pdf).
@@ -23,27 +26,52 @@ New:
   each. Each program is loaded when chosen and forgotten when it ends, the
   home screen too while a program runs, so everything fits on a Pico. P
   makes the PicoCalc start with the menu, with a line in `autoexec.fs`.
-- Tools (apps/tools): scientific and programmer's calculators, graphs, ASCII
-  and Unicode tables, Ohm's law, resistors, reactance, coils, antennas, SWR
-  and coax, L networks, power and dB, radio paths, locators, a Morse code
-  trainer, and HF propagation by MINIMUF 3.5, with the solar flux, sunspot
-  number and K index downloaded from NOAA on a Pico 2 W.
+- Radio programs (apps/radio): a logbook kept as ADIF, with each call's
+  country, zones and beam heading, dupes, POTA and SOTA activations,
+  contest numbers, QRZ.com lookups and ADIF files to upload; callsigns from
+  AD1C's cty.dat (not included: copy it, or download it on a Pico 2 W),
+  with QRZ.com's XML service for the station's record; the US band plan by
+  licence class; HF propagation by MINIMUF 3.5, with the solar flux,
+  sunspot number and K index from NOAA; space weather; moonbounce (the
+  Moon for two stations, Doppler, path loss, polarisation); on a Pico 2 W
+  a DX cluster by telnet, POTA and SOTA spots, PSKReporter and APRS-IS, on
+  maps; antennas, SWR and coax, L networks, power and dB, radio paths, RF
+  exposure by the FCC's rules, locators and a Morse code trainer; and My
+  station, the callsign, grid square and logins they share.
+- Tools (apps/tools): scientific and programmer's calculators, graphs, an
+  equation solver (polynomials, f(x) = 0, linear equations), statistics
+  with five kinds of curve fit and CSV files, units, dates, ASCII and
+  Unicode tables, Ohm's law, resistors, SMD codes, reactance, coils, LC
+  filters (Butterworth and Chebyshev), the 555 timer and a Smith chart.
 - Games (apps/games): Snake, Breakout, Lander, Blocks, 2048, Mines, Code
-  breaker, Reversi, Klondike, Blackjack and Hangman, with best scores.
+  breaker, Sudoku (puzzles made on the PicoCalc, with one answer each),
+  chess against the PicoCalc, Reversi, Klondike, FreeCell (with the Windows
+  game's numbered deals), Spider, Blackjack, Hangman, a capitals quiz, and
+  a Z-machine for Infocom's and Inform's text adventures (versions 3, 4, 5,
+  7 and 8; no story files are included), with best scores.
 - Internet programs for the Pico 2 W (apps/net): the weather from
   Open-Meteo, news from RSS and Atom feeds, stock prices and charts, a
-  Wikipedia reader, and a web browser for text in the manner of Lynx.
-- Office programs (apps/office): a text editor and a spreadsheet with
-  formulas, saved as CSV.
+  Wikipedia reader, a web browser for text in the manner of Lynx, and a
+  Gopher client.
+- Office programs (apps/office): a text editor, a spreadsheet with
+  formulas, saved as CSV, a calendar and a to-do list (todo.txt).
+- Files (apps/files): the folders and files on the SD card, to view, edit,
+  copy, rename, move and delete.
 - World programs (apps/world): a world clock with the night side on a map,
-  and an atlas of 252 countries and territories with facts from the CIA
-  World Factbook.
+  an atlas of 252 countries and territories with facts from the CIA World
+  Factbook, earthquakes from the USGS, an almanac of the Sun and the Moon,
+  and a star chart from the Yale Bright Star Catalogue.
 - Libraries for them (apps/lib): screens, lists and menus, worksheets, SI
-  prefixes, text and UTF-8, HTML, XML and JSON, fetching from the web, time
-  zones (POSIX rules), seven-segment digits, files used last, MINIMUF, and
-  a `REQUIRE` that a `MARKER` undoes (`require.fs`). The world map can show
-  part of the world, the night side, and more detailed lines.
-  `tests/apps` checks the new libraries and the spreadsheet's formulas.
+  prefixes, text and UTF-8, HTML, XML and JSON (with big JSON files read a
+  piece at a time), fetching from the web, lines over TCP, time zones
+  (POSIX rules), seven-segment digits, files used last, MINIMUF, your
+  station's settings, cty.dat and QRZ.com, places typed in, playing cards,
+  and a `REQUIRE` that a `MARKER` undoes (`require.fs`). The world map can
+  show part of the world, the night side, great-circle paths and more
+  detailed lines. `tests/apps` checks the libraries, the spreadsheet's
+  formulas, the tools' and games' working, the Z-machine with two test
+  stories its own small assembler makes, and the radio programs with
+  made-up data.
 
 ## 1.2.3
 

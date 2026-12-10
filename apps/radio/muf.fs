@@ -1,9 +1,9 @@
 \ muf.fs -- HF propagation by MINIMUF: the highest frequency the
 \ ionosphere will return on a path, hour by hour, and the bands to use.
-\ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/muf.fs  then  MUF
+\ A CalcForth radio tool: RADIO, or  INCLUDE apps/radio/muf.fs  then  MUF
 \ The solar flux, the month's smoothed sunspot number and the planetary K
 \ index come from NOAA's Space Weather Prediction Center (U, on a Pico 2 W
-\ with Wi-Fi) and are kept in apps/tools/solar.txt; S and N type them in.
+\ with Wi-Fi) and are kept in apps/radio/solar.txt; S and N type them in.
 \ Keys: Left/Right an hour; T the place to reach (a locator, a latitude and
 \ longitude, or a city's name); F where from (SatTrack's location, to start
 \ with); U fresh solar data; M predict from today's flux or from the
@@ -31,8 +31,8 @@ CREATE MUFS 25 FLOATS ALLOT   0 VALUE HAVE-MUFS
   FALSE TO HAVE-FROM  FALSE TO HAVE-TO  FALSE TO USE-SSN? ;
 
 \ ---------------------------------------------------------------- files
-\ apps/tools/solar.txt: lines "FLUX 121 2026-12-08T20:00", "SSN 80.9 2026-12",
-\ "KP 2.33 2026-12-10T03:00". apps/tools/muf.cfg: "FROM lat lon name",
+\ apps/radio/solar.txt: lines "FLUX 121 2026-12-08T20:00", "SSN 80.9 2026-12",
+\ "KP 2.33 2026-12-10T03:00". apps/radio/muf.cfg: "FROM lat lon name",
 \ "TO lat lon name", "MODEL SSN" or "MODEL FLUX".
 
 CREATE CFG-LINE 130 ALLOT
@@ -60,14 +60,14 @@ CREATE CFG-LINE 130 ALLOT
   REPEAT DROP  f CLOSE-FILE DROP  R> DROP ;
 : W-LINE ( fileid -- )  $@ ROT WRITE-LINE DROP ;
 : SAVE-SOLAR ( -- )
-  S" apps/tools/solar.txt" W/O CREATE-FILE IF DROP EXIT THEN {: f :}
+  S" apps/radio/solar.txt" W/O CREATE-FILE IF DROP EXIT THEN {: f :}
   $CLEAR S" FLUX " $+ SOLAR-FLUX 1 F>$ $+ BL $C+ FLUX-WHEN COUNT $+  f W-LINE
   $CLEAR S" SSN " $+ SOLAR-SSN 1 F>$ $+ BL $C+ SSN-WHEN COUNT $+  f W-LINE
   $CLEAR S" KP " $+ SOLAR-KP 2 F>$ $+ BL $C+ KP-WHEN COUNT $+  f W-LINE
   f CLOSE-FILE DROP ;
 : $PLACE ( F: lat lon -- )  FSWAP 4 F>$ $+ BL $C+ 4 F>$ $+ BL $C+ ;
 : SAVE-PLACES ( -- )
-  S" apps/tools/muf.cfg" W/O CREATE-FILE IF DROP EXIT THEN {: f :}
+  S" apps/radio/muf.cfg" W/O CREATE-FILE IF DROP EXIT THEN {: f :}
   HAVE-FROM IF $CLEAR S" FROM " $+ FROM-LAT FROM-LON $PLACE FROM-NAME COUNT $+ f W-LINE THEN
   HAVE-TO IF $CLEAR S" TO " $+ TO-LAT TO-LON $PLACE TO-NAME COUNT $+ f W-LINE THEN
   $CLEAR S" MODEL " $+ USE-SSN? IF S" SSN" ELSE S" FLUX" THEN $+ f W-LINE
@@ -319,8 +319,8 @@ CREATE BAND-NAMES  S" 160 80  60  40  30  20  17  15  12  10  6   " DUP C, HERE 
   WAIT-PAGE ;
 : MUF ( -- )   \ HF propagation, hour by hour
   CLEAR-KNOWN
-  S" apps/tools/solar.txt" ['] SOLAR-LINE READ-LINES
-  S" apps/tools/muf.cfg" ['] PLACE-LINE READ-LINES
+  S" apps/radio/solar.txt" ['] SOLAR-LINE READ-LINES
+  S" apps/radio/muf.cfg" ['] PLACE-LINE READ-LINES
   HAVE-FROM 0= IF SATTRACK-QTH IF TO FROM-LON TO FROM-LAT TRUE TO HAVE-FROM THEN THEN
   CLOCK-SET? IF UTC-TIME&DATE 2DROP DROP NIP NIP ELSE 12 THEN TO HOUR
   APP-SCREEN
