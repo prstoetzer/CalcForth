@@ -144,6 +144,9 @@ typedef struct stream_ops {
 } stream_ops_t;
 int file_open_stream(const stream_ops_t *ops, void *h, cell *fid);
 void *file_stream(cell fid, const stream_ops_t *ops); /* h, or NULL if fid is something else */
+cell file_stream_buffered(cell fid);  /* bytes read ahead and not handed out yet */
+int file_read(cell fid, void *dst, cell n, cell *got);
+void file_stream_discard(cell fid);   /* forget them */
 /* INCLUDED hands http:// and https:// names to this when it is set */
 extern int (*url_open_hook)(const char *url, cell *fid);
 

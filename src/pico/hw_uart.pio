@@ -1,0 +1,40 @@
+; Serial ports made with PIO, for pins without a UART of the chip's own,
+; and one-wire ports such as Icom's CI-V.  8 PIO cycles a bit; 8 data
+; bits, no parity, 1 stop bit.
+;
+; SPDX-License-Identifier: MIT
+
+.program uart_tx
+.side_set 1 opt
+; OUT pin 0 and side-set pin 0 are the TX pin.
+    pull       side 1 [7]  ; stop bit, or the line idle while nothing is sent
+    set x, 7   side 0 [7]  ; start bit
+bitloop:
+    out pins, 1            ; the bits, least significant first
+    jmp x-- bitloop   [6]
+
+.program uart_tx_od
+.side_set 1 opt pindirs
+; One wire, open drain: the pin's output stays 0 and only its direction
+; changes, so the PicoCalc pulls the line low or lets go of it, and the
+; pull-up holds it high.  The byte comes inverted: a 1 pulls low.
+    pull       side 0 [7]  ; stop bit, or idle: let go
+    set x, 7   side 1 [7]  ; start bit: pull low
+bitloop:
+    out pindirs, 1
+    jmp x-- bitloop   [6]
+
+.program uart_rx
+; IN pin 0 and the JMP pin are the RX pin.  On a one-wire port that is the
+; TX pin too, so the port hears what it sends, as every CI-V device does.
+start:
+    wait 0 pin 0           ; a start bit
+    set x, 7    [10]       ; to the middle of the first data bit
+bitloop:
+    in pins, 1
+    jmp x-- bitloop [6]
+    jmp pin good_stop      ; the stop bit must be high,
+    wait 1 pin 0           ; else a framing error or a break: wait for the idle line
+    jmp start
+good_stop:
+    push                   ; the byte is in the top 8 bits

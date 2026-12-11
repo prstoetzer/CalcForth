@@ -5,7 +5,13 @@
  */
 #include "forth.h"
 
-cfunc_t cfunc_table[640];
+/* every word written in C has a slot: about 630 on an RP2040, and Wi-Fi,
+ * SSH and Bluetooth bring a Pico 2 W's to over 700 */
+#if defined(PICO_RP2040) && PICO_RP2040
+cfunc_t cfunc_table[704];
+#else
+cfunc_t cfunc_table[960];
+#endif
 int cword_count;
 
 int upcase(int c) { return (c >= 'a' && c <= 'z') ? c - 32 : c; }

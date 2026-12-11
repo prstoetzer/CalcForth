@@ -1,5 +1,74 @@
 # Changes
 
+## 1.2.6
+
+1.2.6 reaches the rest of the PicoCalc's hardware from Forth: serial ports
+on any free pins (one-wire ones for Icom's CI-V among them), I2C, SPI, PWM,
+pin events and the chips' PIO, with an assembler for PIO programs; and on
+the Pico 2 W, Bluetooth. The Terminal app connects over serial ports and
+Bluetooth as well as the network, and the documentation comes as EPUB books
+for the Books app.
+
+New in the firmware (docs/MANUAL.md, sections 13 and 14):
+
+- UARTs as file ids: `UART-OPEN` on GP0/GP1 (UART0, taken from the console
+  while open), GP4/GP5 or GP8/GP9 (UART1), or any free pins (made with
+  PIO), two-wire or one-wire, with `UART-BAUD`, `UART-FORMAT`,
+  `UART-TIMEOUT`, `UART-AVAILABLE`, `UART-KEY`, `UART-EMIT`, `UART-CLEAR`.
+- I2C as a controller (I2C0 on GP4/GP5, else driven by the processor):
+  `I2C-OPEN`, `I2C-WRITE`, `I2C-READ`, `I2C-EXCHANGE`, `I2C-REG@`,
+  `I2C-REG!`, `I2C?`, `I2C-SCAN`. SPI on any free pins: `SPI-OPEN`,
+  `SPI-XFER`, `SPI-WRITE`, `SPI-READ`, `SPI-BYTE`.
+- PWM on any free pin: `PWM-FREQ`, `PWM-DUTY`, `PWM-US` (servos),
+  `PWM-OFF`, `PWM@`. Edges counted and pulses timed: `PIN-EDGES`,
+  `PIN-EDGES@`, `PULSE-IN`.
+- PIO: `PIO:` ... `;PIO` assembles programs written in the syntax of the
+  Pico SDK's pioasm, whole `.pio` files from the SDK included (checked
+  against pioasm's own output), with the RP2350's additions (`wait jmppin`,
+  `irq prev` and `next`, `mov rxfifo[]` and the rest) and the directives
+  that set a state machine up (`.in`, `.out`, `.set`, `.fifo`,
+  `.mov_status`, `.clock_div`). The PIO words load programs, give them
+  pins, a clock and shift settings, and talk to their FIFOs: `PIO-SM`,
+  `PIO-START`, `PIO-PUT`, `PIO-GET`, `PIO-EXEC`, `PIO-STATUS`, `PIO-RXF@`
+  and `PIO-RXF!` (the RP2350's FIFO registers), `.PIO` and the rest.
+- The rest: `BOARD-ID`, `ENTROPY`, `WATCHDOG`, `PSRAM-OFF` (GP2, GP3 and
+  GP21 for other uses), `LCD-COMMAND`, `KBD-REG@` and `KBD-REG!` (any of the
+  keyboard controller's registers), `.PINS` (every pin: the PicoCalc's use,
+  the header pin, and what has it now), and a table in the manual of every
+  part of the PicoCalc and the words that reach it.
+- `PIN-OUTPUT` and the other words that set a pin up or drive it refuse the
+  pins the screen, the SD card, the keyboard, the PSRAM and the speakers
+  use, saying which; `ADC@` refuses channels 0 and 1, which would stop the
+  sound.
+- Bluetooth on the Pico 2 W, Classic and LE together (BTstack): scanning,
+  pairing (kept in flash), serial links as file ids (SPP in and out, the
+  Nordic UART service as a peripheral and as a central, HM-10 modules, any
+  pair of characteristics), LE devices' characteristics read and written by
+  UUID, keyboards and gamepads (Classic and HID over GATT; a keyboard types
+  into the console), sound to headphones and speakers (A2DP), and
+  `BT-CONSOLE` to share the console with a Bluetooth terminal.
+- A message an ior came with stays with it: `THROW` shows it, and the new
+  `ERROR$` gives an error's text, with that message, to programs that show
+  errors themselves.
+- Room for more words written in C (the Pico 2 W's have passed 640).
+
+New and changed in the apps:
+
+- Terminal connects over a serial port on the PicoCalc's pins (any
+  PicoCalc) and over Bluetooth (SPP or BLE serial, F3 finding devices
+  nearby), as well as telnet, SSH and raw TCP.
+- The satellite tracker's tile on the home screen says SatTrack, which fits
+  when it is highlighted.
+
+Documentation:
+
+- EPUB editions of the book, the manual, the apps' guides and the README,
+  for the Books app or any e-book reader: `make epub` makes them, and the
+  release's apps zip has them in `books/`, where the Books app looks first.
+- The book has the pins, serial ports, I2C, PIO and Bluetooth in Chapters
+  18 and 20, and `ERROR$` in Chapter 11. Its PDF shows a `|` in a table as
+  `|`, where 1.2.5's showed `\|`.
+
 ## 1.2.5
 
 1.2.5 adds sound and music, pictures, video, settings kept in flash, terminal

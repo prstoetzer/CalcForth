@@ -29,7 +29,7 @@ CREATE NET-MENU
   ," net/wiki" ," Wikipedia" ," find and read articles"
   ," net/browser" ," Web browser" ," pages as text, links by number"
   ," net/gopher" ," Gopher" ," menus and text, the old way"
-  ," net/terminal" ," Terminal" ," telnet and SSH to other computers"
+  ," net/terminal" ," Terminal" ," telnet, SSH, serial and Bluetooth"
   ," world/quakes" ," Earthquakes" ," the latest, on a map"
   ," " ," Amateur radio" ," "
   ," radio/spacewx" ," Space weather" ," flux, Kp, X-rays, solar wind"

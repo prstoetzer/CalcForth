@@ -60,6 +60,7 @@ static uintptr_t opt_addr(void) {
 }
 
 static const opt_store_t *saved(void) { return (const opt_store_t *)opt_addr(); }
+uintptr_t pico_options_addr(void) { return opt_addr(); } /* bt.c keeps pairings below it */
 
 /* erase the sector and write its first page */
 static int flash_put(uintptr_t addr, const uint8_t *page) {

@@ -21,9 +21,16 @@ extern const cword_t sound_words[];
 extern const cword_t image_words[];
 extern const cword_t video_words[];
 extern const cword_t option_words[];
+extern const cword_t hw_words[];
+extern const cword_t pio_words[];
 #ifdef CALCFORTH_NET
 extern const cword_t net_words[], ssh_words[];
+#if CALCFORTH_BT
+extern const cword_t bt_words[];
+#define NET_WORDS net_words, ssh_words, bt_words,
+#else
 #define NET_WORDS net_words, ssh_words,
+#endif
 #else
 #define NET_WORDS
 #endif
@@ -229,7 +236,7 @@ static void register_prims(void) {
 }
 
 const cword_t *const word_tables[] = {core_words, compile_words, tools_words, string_words, float_words,
-                                       file_words, memory_words, facility_words, sys_words, editor_words, sound_words, image_words, video_words, option_words,
+                                       file_words, memory_words, facility_words, sys_words, editor_words, sound_words, image_words, video_words, option_words, hw_words, pio_words,
                                        NET_WORDS platform_words,
                                        NULL};
 

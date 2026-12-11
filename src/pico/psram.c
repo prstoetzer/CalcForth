@@ -105,6 +105,36 @@ static void read_raw(uint32_t addr, uint8_t *raw, int nraw) {
 
 uint32_t hal_psram_size(void) { return psram_bytes; }
 
+/* PSRAM-OFF: let GP2, GP3 and GP21 go for other uses (they are on the
+ * PicoCalc's side header), keeping the chip deselected with GP20 high. */
+static bool released;
+static int prog_offset = -1;
+bool psram_pins_free(void) { return released; }
+int psram_pio_sm(void) { return released ? -1 : sm; } /* on pio1, for .PIO */
+int psram_off(void) {
+    if (released) return 0;
+    if (sm >= 0) {
+        pio_sm_set_enabled(pio, (uint)sm, false);
+        pio_sm_unclaim(pio, (uint)sm);
+        sm = -1;
+    }
+    if (prog_offset >= 0) {
+        pio_remove_program(pio, &psram_spi_program, (uint)prog_offset);
+        prog_offset = -1;
+    }
+    gpio_init(PIN_CS);
+    gpio_put(PIN_CS, 1);
+    gpio_set_dir(PIN_CS, GPIO_OUT);
+    gpio_init(PIN_MOSI);
+    gpio_init(PIN_MISO);
+    gpio_init(PIN_CS + 1);
+    psram_bytes = 0;
+    why = "switched off by PSRAM-OFF";
+    released = true;
+    return 0;
+}
+
+
 static void read_bytes(uint32_t addr, uint8_t *d, uint32_t n) {
     uint8_t raw[MAX_CHUNK + 3];
     while (n) {
@@ -230,6 +260,7 @@ bool psram_init(void) {
         return false;
     }
     uint offset = pio_add_program(pio, &psram_spi_program);
+    prog_offset = (int)offset;
     sm = pio_claim_unused_sm(pio, false);
     if (sm < 0) {
         why = "no free PIO1 state machine";

@@ -23,7 +23,8 @@ floating-point stack.
   exponent is a float: `1.5E0`, `-2e-3`, `6.02E23`.
 - **Word sets**: Core, Core Ext, Block, Double, Exception, Facility, File,
   Floating-Point, Locals, Memory, Tools, Search-Order and String, with their
-  extensions; on the Pico 2 W, networking words as well (section 12). Not provided: the assembler words `CODE`, `;CODE`,
+  extensions; on the Pico 2 W, networking and Bluetooth words as well
+  (sections 12 and 14). Not provided: the assembler words `CODE`, `;CODE`,
   `ASSEMBLER`, and the `EDITOR` vocabulary.
 - **Errors** print the word, the code and a message; inside a file they also
   show the file name, line number and the source line with a marker. A word
@@ -31,8 +32,10 @@ floating-point stack.
   0 to 100`, `non-existent file: notes.txt`). Standard `THROW` codes are used
   (-4 stack underflow, -13 undefined word, ...); -300 means no SD card,
   -310 to -324 are network errors (section 12), -330 to -332 sound files and
-  pictures CalcForth cannot read (sections 3 and 4), and -340 to -343 SSH
-  (section 12).
+  pictures CalcForth cannot read (sections 3 and 4), -340 to -343 SSH
+  (section 12), -350 to -354 serial ports, buses, pins and PIO (section 13)
+  and -360 to -363 Bluetooth (section 14). `ERROR$` gives the message for a
+  code.
 - **Interrupting**: Brk (Shift+Esc) or Ctrl-C stops a running program with
   error -28. Stack overflow and underflow are always checked, `EXECUTE` checks
   its execution token, and a memory access the processor faults on (an
@@ -539,7 +542,7 @@ As in MMBasic, `OPTION` sets something about the PicoCalc and keeps it
 across power-off: it is put into effect at once (the processor's speed at
 the next start) and again at every start-up. The options live in one 4 KB
 sector of the Pico's flash, the last one below the part kept for the SD-card
-UF2 loader (section 13); installing new firmware leaves them alone. The host
+UF2 loader (section 15); installing new firmware leaves them alone. The host
 build keeps them in the file `$CALCFORTH_OPTIONS`, or `~/.calcforth-options`.
 The Settings program (apps/settings) sets the same things from a menu.
 
@@ -599,16 +602,22 @@ crashes, the PicoCalc starts again at the standard speed, says
 `CalcForth did not start at 250 MHz, so OPTION CPU-SPEED is back to the
 standard 125 MHz.`, and puts the option back.
 
-**GPIO and ADC** (for pins on the PicoCalc's expansion headers; take care not
-to drive pins that the PicoCalc itself uses):
+**GPIO and ADC**, for the pins on the PicoCalc's headers (section 13 lists
+them, and has UARTs, I2C, SPI, PWM and PIO for them):
 
 | Word | Stack | Meaning |
 |---|---|---|
 | `PIN-INPUT` `PIN-OUTPUT` `PIN-PULLUP` `PIN-PULLDOWN` | ( pin -- ) | configure a GPIO |
 | `PIN!` | ( flag pin -- ) | set an output |
-| `PIN@` | ( pin -- flag ) | read a pin |
-| `ADC@` | ( channel -- u ) | 12-bit reading of ADC channel 0-3, 4 = temperature sensor |
-| `LED` | ( flag -- ) | the Pico's on-board LED (not on Pico W boards) |
+| `PIN@` | ( pin -- flag ) | read a pin (any pin) |
+| `ADC@` | ( channel -- u ) | 12-bit reading of ADC channel 2 (GP28) or 3 (VSYS / 3 on a Pico without Wi-Fi); 4 is the temperature sensor |
+| `LED` | ( flag -- ) | the Pico's on-board LED |
+
+The words that set a pin up or drive it refuse the pins the PicoCalc uses
+(the screen's, the SD card's, the speakers' ...), and pins a UART or the
+like has, with error -353 or -352 and a message naming the user. `ADC@`
+refuses channels 0 and 1: GP26 and GP27 are the speakers, and reading them
+would stop the sound.
 
 ## 6. Files
 
@@ -748,7 +757,7 @@ so reads line up whatever the board's timing.
 | `SECONDS` | ( u -- ) | wait u seconds |
 | `TICKS` | ( -- u ) | milliseconds since start-up |
 | `UTIME` | ( -- ud ) | microseconds since start-up |
-| `TIME-IT` | ( i*x xt -- j*x ) | run xt and print how long it took |
+| `TIME-IT` | ( i\*x xt -- j\*x ) | run xt and print how long it took |
 | `TZ` | ( c-addr u -- ) | time zone with daylight saving time: a zone name such as `S" America/New_York" TZ`, or a POSIX rule such as `S" EST5EDT,M3.2.0,M11.1.0" TZ` |
 | `TZ@` | ( -- c-addr u ) | the zone set by `TZ`, or an empty string |
 | `TZ-NAME` | ( n -- c-addr u ) | the n-th of the names `TZ` knows (from 0), or 0 0 past the last: for a list to choose from |
@@ -1075,7 +1084,392 @@ A connection needs about 28 KB of RAM while it is open. The errors:
 chip, so the `PIN-` words refuse them and `ADC@` refuses channel 3. The
 on-board LED is wired to the wireless chip; `LED` starts the radio to reach it.
 
-## 13. Hardware notes
+## 13. Serial ports, buses and pins
+
+Most of the Pico's pins are the PicoCalc's own: the screen, the SD card, the
+keyboard controller, the PSRAM and the speakers. Free for other things are
+the side header **J703** (pin 1 3.3 V, pins 2 to 7 GP2, GP3, GP4, GP5, GP21,
+GP28, pin 8 ground), where GP2, GP3 and GP21 belong to the PSRAM until
+`PSRAM-OFF` lets them go, and GP28 is also analogue input 2; and on a Pico or
+Pico 2 without Wi-Fi, the LED's GP25. The other header, **J702**, has UART0
+(pin 2 RX on GP1, pin 3 TX on GP0), which the USB-C port's serial chip shares
+with the console. The pins are 3.3 V: a level shifter is needed for 5 V or
+RS-232.
+
+The words in this section, and `PIN-OUTPUT` and its kin, refuse a pin the
+PicoCalc uses with error -353 and say what has it (`those pins cannot do
+that: GP10 is used by the screen`), and a pin another of these words has
+with -352 (`in use already: GP28 is in use by a UART (PIO)`). Reading a pin
+with `PIN@` is always allowed. `.PINS` lists every pin: what has it, where
+the free ones are found, and what a program has it for now.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `.PINS` | ( -- ) | every pin: the PicoCalc's use, the header pin, and what has it now |
+| `ERROR$` | ( n -- c-addr u ) | what an error code means, with what the word that gave it said (as `THROW` would show it) |
+
+### UARTs
+
+A UART is a file id, as a network connection is: `READ-FILE`, `READ-LINE`,
+`WRITE-FILE`, `WRITE-LINE`, `FLUSH-FILE` and `CLOSE-FILE` work on it.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `UART-OPEN` | ( baud tx rx -- fileid ior ) | open a serial port on two pins, or one-wire on one (tx = rx); 50 to 4000000 baud |
+| `UART-BAUD` | ( baud fileid -- ) | change the speed |
+| `UART-BAUD@` | ( fileid -- baud ) | the speed in use |
+| `UART-FORMAT` | ( bits parity stops fileid -- ) | 5 to 8 bits, parity 0 none / 1 odd / 2 even, 1 or 2 stop bits (UART0 and UART1; a PIO port is 8N1) |
+| `UART-TIMEOUT` | ( ms fileid -- ) | how long a read waits for its first byte (0, as it starts: for ever) |
+| `UART-AVAILABLE` | ( fileid -- u ) | bytes received and waiting |
+| `UART-KEY` | ( fileid -- char ) | the next byte (-351 if the timeout passes) |
+| `UART-EMIT` | ( char fileid -- ) | send a byte |
+| `UART-CLEAR` | ( fileid -- ) | forget what has been received |
+
+Which UART a port gets depends on its pins: **UART0** on GP0 and GP1 (the
+console stays on the screen and USB meanwhile, and goes back to UART0 when
+the port is closed), **UART1** on GP4 and GP5, or on GP8 and GP9 (the
+keyboard controller's spare serial link, its UART3, for controller firmware
+that uses it), and on any other free pins a UART made with **PIO**, up to
+four ports at once. A read waits for at least one byte and returns what has
+come; `FLUSH-FILE` waits until the last byte has gone. Brk or Ctrl-C ends a
+wait with -28. Each port keeps the last 1 KB received.
+
+A **one-wire** port (the same pin given as TX and RX) is the bus of Icom's
+CI-V and similar: the PicoCalc only pulls the line low, an internal pull-up
+(or the radio's) holds it high, and the port hears what it sends, as every
+device on such a bus does:
+
+```forth
+\ An Icom radio on GP28, 19200 baud, address $94: ask its frequency
+19200 28 28 UART-OPEN THROW VALUE CIV   300 CIV UART-TIMEOUT
+CREATE ASK  $FE C, $FE C, $94 C, $E0 C, $03 C, $FD C,
+ASK 6 CIV WRITE-FILE THROW  CIV FLUSH-FILE THROW
+PAD 40 CIV READ-FILE THROW  PAD SWAP DUMP   \ our 6 bytes, then the answer
+```
+
+The Terminal app (apps/net) uses these ports as well as the network.
+
+### I2C
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `I2C-OPEN` | ( khz sda scl -- ) | an I2C bus as controller, 1 to 1000 kHz (one bus at a time; opening another closes the first) |
+| `I2C-CLOSE` | ( -- ) | |
+| `I2C-WRITE` | ( c-addr u addr -- ior ) | send bytes to a device |
+| `I2C-READ` | ( c-addr u addr -- ior ) | read bytes from it |
+| `I2C-EXCHANGE` | ( c-addr1 u1 c-addr2 u2 addr -- ior ) | send, then read after a repeated start (a register's contents, typically) |
+| `I2C-REG@` | ( reg addr -- byte ) | read an 8-bit register |
+| `I2C-REG!` | ( byte reg addr -- ) | write one |
+| `I2C?` | ( addr -- flag ) | does a device answer at that address? |
+| `I2C-SCAN` | ( -- ) | list the addresses that answer, $08 to $77 |
+
+On GP4 and GP5 the bus is the chip's I2C0; on other free pins it is driven
+by the processor, with clock stretching. The pins' internal pull-ups are
+turned on; above 100 kHz, or with long wires, add 4.7 kOhm resistors to
+3.3 V. Addresses are 7-bit. A device that does not answer gives -350;
+`I2C-REG@` and `I2C-REG!` throw it.
+
+### SPI
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `SPI-OPEN` | ( hz mode sck mosi miso -- ) | an SPI bus as controller, 1 Hz to 10 MHz, mode 0 to 3; mosi or miso may be -1 |
+| `SPI-CLOSE` | ( -- ) | |
+| `SPI-XFER` | ( c-addr u -- ) | send the bytes, and keep what comes back in their place |
+| `SPI-WRITE` | ( c-addr u -- ) | send |
+| `SPI-READ` | ( c-addr u -- ) | read, sending $FF |
+| `SPI-BYTE` | ( b -- b' ) | one byte each way |
+
+The bus is driven by the processor, on any free pins. A device's chip
+select is an ordinary pin: `PIN-OUTPUT` it, and `PIN!` it low around each
+transfer.
+
+### PWM
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `PWM-FREQ` | ( hz pin -- ) | a square wave, 1 Hz to half the processor clock; a pin just started is at half duty |
+| `PWM-DUTY` | ( u pin -- ) | the share of each period the pin is high, 0 to 65536 (starts at 1 kHz) |
+| `PWM-US` | ( us pin -- ) | the high time in microseconds, as servos want (starts at 50 Hz) |
+| `PWM-OFF` | ( pin -- ) | |
+| `PWM@` | ( pin -- hz duty ) | what is set |
+
+Pins share frequencies in groups: GP2 and GP3; GP4, GP5, GP20 and GP21;
+GP28 and GP29; GP24 and GP25. Within them, GP4 and GP20 are the same output,
+as are GP5 and GP21, so they show the same signal.
+
+### Pin events
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `PIN-EDGES` | ( mode pin -- ) | count edges: 1 rising, 2 falling, 3 both, 0 stop |
+| `PIN-EDGES@` | ( pin -- u ) | the count so far |
+| `PULSE-IN` | ( flag pin us -- us' \| -1 ) | wait up to us microseconds for a pulse at that level, and time it |
+
+Edges are counted by an interrupt, so none is missed while a program does
+something else (up to some tens of thousands a second). `PULSE-IN` measures
+to the microsecond: a sensor's echo, an RC servo's signal, a button held.
+
+### PIO
+
+The RP2040 and RP2350 have programmable I/O blocks (PIO): small state
+machines that run programs of up to 32 instructions with exact timing,
+beside the processor. CalcForth has an assembler for them that reads the
+syntax of the Raspberry Pi SDK's pioasm, so programs from the SDK, the
+datasheets and elsewhere can be typed or pasted in as they are. `PIO:`
+assembles a program into a word that gives its address; `;PIO` ends it.
+
+```forth
+PIO: square
+.side_set 1
+    nop side 1 [7]       ; 8 cycles high
+    nop side 0 [7]       ; 8 cycles low
+;PIO
+square PIO-SM VALUE SQ           \ load it and take a state machine
+28 SQ PIO-SIDE-PINS              \ side-set drives GP28
+28 1 TRUE SQ PIO-PINDIRS         \ as an output
+1600000 SQ PIO-CLOCK             \ 1.6 MHz: 100 kHz out
+SQ PIO-START
+```
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `PIO:` name | ( "text" -- ) | assemble the lines up to `;PIO`; name gives the program |
+| `PIO-CODE` | ( prog -- addr u ) | its instructions, u 16-bit values |
+| `.PIO-CODE` | ( prog -- ) | list them in hex, with the wrap and the program's settings |
+| `PIO-SM` | ( prog -- sm ) | load the program (once in a block, however many run it) and take a state machine |
+| `PIO-FREE` | ( sm -- ) | give it back, with its pins and, when the last user goes, the program |
+| `PIO-OUT-PINS` `PIO-SET-PINS` `PIO-IN-PINS` | ( base count sm -- ) | the pins `out`, `set` and `in` use |
+| `PIO-SIDE-PINS` | ( base sm -- ) | the first side-set pin (the program says how many) |
+| `PIO-JMP-PIN` | ( pin sm -- ) | the pin `jmp pin` tests |
+| `PIO-PINDIRS` | ( base count flag sm -- ) | make those pins outputs (true) or inputs |
+| `PIO-PINS!` | ( x base count sm -- ) | set those outputs' levels from the low bits of x |
+| `PIO-CLOCK` | ( hz sm -- ) | the state machine's clock (as it starts: the processor's) |
+| `PIO-OUT-SHIFT` `PIO-IN-SHIFT` | ( right? auto? bits sm -- ) | shift direction, autopull or autopush, and its threshold |
+| `PIO-JOIN` | ( n sm -- ) | the FIFOs: 0 four words each way, 1 eight for TX, 2 eight for RX; on an RP2350 also 3 txput, 4 txget, 5 putget |
+| `PIO-STATUS` | ( type n sm -- ) | what `mov x, status` tests: 0 TX FIFO below n words, 1 RX FIFO below n, 2 (RP2350) IRQ n set |
+| `PIO-RXF@` | ( n sm -- x ) | RX FIFO entry n (0 to 3) as a register the program puts into: RP2350, joined txput |
+| `PIO-RXF!` | ( x n sm -- ) | the same, for a program that gets from it: RP2350, joined txget |
+| `PIO-START` | ( sm -- ) | run from the program's start, with the FIFOs emptied |
+| `PIO-STOP` `PIO-RESUME` | ( sm -- ) | pause; carry on |
+| `PIO-PUT` | ( x sm -- ) | a word into the TX FIFO, waiting while it is full |
+| `PIO-GET` | ( sm -- x ) | a word from the RX FIFO, waiting while it is empty |
+| `PIO-PUT?` | ( sm -- flag ) | is there room? |
+| `PIO-GET?` | ( sm -- u ) | words waiting |
+| `PIO-EXEC` | ( c-addr u sm -- ) | assemble one instruction and run it at once (`S" set pindirs, 1" SQ PIO-EXEC`) |
+| `PIO-PC@` | ( sm -- u ) | where it is in its program |
+| `PIO-IRQ@` | ( sm -- u ) | its block's eight IRQ flags |
+| `PIO-IRQ-CLEAR` | ( u sm -- ) | clear the flags whose bits are set |
+| `.PIO` | ( -- ) | each block: free instruction space, and what each state machine runs |
+
+The assembler knows every instruction (`jmp`, `wait`, `in`, `out`, `push`,
+`pull`, `mov`, `irq`, `set`, `nop`) with `side` and `[delay]`, labels
+(`public` ones too), and the directives `.program`, `.side_set` (with `opt`
+and `pindirs`), `.wrap_target`, `.wrap`, `.origin`, `.define`, `.word` and
+`.pio_version`; `.lang_opt` lines are left out. Values are numbers (decimal,
+`0x`, `0b`), names from `.define` or labels, or expressions in brackets with
+`+ - * / & | ^ << >>` and `::` (bit reverse). Comments start with `;`, `//`
+or `\`. Case does not matter, except in names, as in pioasm: `HSYNC` and
+`hsync` are two names. A jump's address is from the program's start;
+loading moves it. An error gives -354 and says what was wrong. On the host
+build programs assemble, but there is no PIO to run them.
+
+A whole `.pio` file from the SDK can be pasted between `PIO:` and `;PIO`.
+Its `% c-sdk {` ... `%}` blocks are left out, and when it holds several
+programs, `PIO:` keeps the one whose `.program` name is its own name, or
+else the first.
+
+These directives set the state machine up when `PIO-SM` loads the program,
+as the SDK's `_program_get_default_config` does; the words above can still
+change each setting afterwards:
+
+| Directive | Sets |
+|---|---|
+| `.in n [left\|right] [auto\|manual] [threshold]` | the IN shift, autopush and its threshold; fewer than 32 pins needs an RP2350 |
+| `.out n [left\|right] [auto\|manual] [threshold]` | the OUT pin count, shift, autopull and its threshold |
+| `.set n` | the SET pin count, 0 to 5 |
+| `.fifo txrx\|tx\|rx\|txput\|txget\|putget` | how the FIFOs are joined; the last three need an RP2350 |
+| `.mov_status txfifo < n`, `rxfifo < n`, `irq [next\|prev] set n` | what `mov x, status` tests; `irq` needs an RP2350 |
+| `.clock_div n` | the clock divider, 1 to 65535 with a fraction (`.clock_div 2.5`) |
+
+The RP2350's PIO (version 1) adds `wait jmppin [+ n]`, `irq prev` and `irq
+next` (and the same for `wait irq`), `mov pindirs, source`, `mov rxfifo[y]`
+or `mov rxfifo[n], isr`, and `mov osr, rxfifo[y]` or `rxfifo[n]`. A
+program that uses any of them is marked for the RP2350, `.PIO-CODE` says
+`RP2350 only`, and on a Pico `PIO-SM` refuses it (-21). `.pio_version 0`
+makes the assembler refuse them instead, and `.pio_version 1` (or `rp2350`)
+marks a program for the RP2350 whatever it uses.
+
+A state machine's pins must be free (or belong to another state machine of
+the same block); they are taken until `PIO-FREE`. The firmware's own state
+machines (the PSRAM's, the UARTs', the Wi-Fi chip's) are left alone: `.PIO`
+shows them. An RP2040 has two blocks (state machines 0 to 7), an RP2350
+three (0 to 11).
+
+### The rest of the hardware
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `BOARD-ID` | ( -- c-addr u ) | the flash chip's unique ID, 16 hex digits |
+| `ENTROPY` | ( -- u ) | a random cell from the hardware (the RP2350's TRNG, the RP2040's ring oscillator), for seeds and keys |
+| `WATCHDOG` | ( ms -- ) | restart the PicoCalc unless fed within ms (1 to 8000); 0 stops it |
+| `WATCHDOG-FEED` | ( -- ) | |
+| `WATCHDOG?` | ( -- flag ) | did the watchdog cause this start? |
+| `PSRAM-OFF` | ( -- ) | switch the PSRAM off and give GP2, GP3 and GP21 to other uses (until the next start) |
+| `LCD-COMMAND` | ( c-addr u cmd -- ) | send the screen's controller (ST7365P) a command with up to 64 bytes of parameters |
+| `KBD-REG@` | ( reg -- u ) | read a keyboard controller register: its two answer bytes, the register then the value |
+| `KBD-REG!` | ( n reg -- ) | write one |
+
+The keyboard controller's registers include $05 the screen light, $0A the
+keyboard's, $0B the battery, $06 the debounce time and $07 how often it
+scans; $0D holds the arrows and Enter as joystick bits.
+
+### Reaching every part of the PicoCalc
+
+| Part | How to reach it |
+|---|---|
+| Screen (ST7365P, SPI1) | the graphics words (section 3), `BACKLIGHT`, `LCD-MHZ`; `LCD-COMMAND` for the controller's own commands |
+| Keyboard, battery, lights (STM32 controller, I2C1) | `KEY` and kin, `BATTERY`, `CHARGING?`, `KBD-BACKLIGHT`, `POWER-OFF`, `BIOS-VERSION`, `.KBD`; `KBD-REG@` `KBD-REG!` for any register |
+| Speakers (PWM on GP26, GP27) | the sound words (section 4); with headphones in, the controller turns the speakers off itself |
+| SD card (SPI0) | the file words (section 6) |
+| PSRAM, 8 MB (PIO) | the PSRAM words (section 8); `PSRAM-OFF` |
+| USB-C serial (UART0, or the controller's) | the console; `UART-OPEN` on GP0 and GP1 |
+| Side header J703 (GP2-5, GP21, GP28) | `PIN-` words, `ADC@ 2`, UARTs, I2C, SPI, PWM, pin events, PIO (this section) |
+| GP8, GP9 (the controller's spare UART) | `UART-OPEN`, for controller firmware that listens there |
+| Pico module | `LED` (and PWM on GP25 without Wi-Fi), GP23 power-supply mode (high: less ripple, for `ADC@`), GP24 USB power present, `ADC@ 3` VSYS / 3, `CPU-TEMP`, `ADC@ 4`, `CPU-MHZ` |
+| Processor | PIO, PWM, timers (`MS`, `TICKS`, `UTIME`), `WATCHDOG`, `ENTROPY`, `BOARD-ID`; any other peripheral (DMA, the interpolators...) through its registers with `L@` and `L!`, a bad address giving -9 rather than a crash |
+| Wi-Fi and Bluetooth (Pico 2 W) | sections 12 and 14 |
+
+Out of reach: the Pico's second processor core (CalcForth runs on one, and
+Forth cannot run on the other); the keyboard controller's own USB port and
+UART1 on J702, which go only to the STM32; whether headphones are plugged
+in, and the power chip's details beyond the battery's charge and charging,
+which the controller does not pass on; and USB host mode, since the Pico's
+USB port is the console.
+
+## 14. Bluetooth (Pico 2 W)
+
+The Pico 2 W's radio does Bluetooth Classic and Low Energy (LE) at once,
+alongside Wi-Fi. `BT-ON` starts it (starting the radio if Wi-Fi has not,
+without joining a network); the PicoCalc is then called `PicoCalc` unless
+`BT-NAME` says otherwise.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `BT-ON` `BT-OFF` | ( -- ) | start and stop Bluetooth |
+| `BT?` | ( -- flag ) | is it on? |
+| `.BT` | ( -- ) | its state: name, address, links, devices, sound and console |
+| `BT-NAME` | ( c-addr u -- ) | the name other devices see, up to 31 characters |
+| `BT-NAME@` | ( -- c-addr u ) | |
+| `BT-ADDRESS` | ( -- c-addr u ) | the PicoCalc's own address |
+| `BT-SCAN` | ( ms -- n ) | look for devices nearby, Classic and LE, for ms milliseconds; n found |
+| `.BT-FOUND` | ( -- ) | list them: number, address, LE or BR (Classic), signal, name, and [HID], [audio] or [serial] when they say so |
+| `#BT-FOUND` | ( -- n ) | how many were found |
+| `BT-FOUND` | ( i -- c-addr u ) | the i-th one's address, from 0 |
+| `BT-FOUND-NAME` | ( i -- c-addr u ) | its name, if it gave one |
+| `BT-FOUND-LE?` | ( i -- flag ) | was it found by LE? |
+| `BT-FORGET` | ( c-addr u -- ) | forget a device's pairing |
+| `BT-FORGET-ALL` | ( -- ) | forget every pairing |
+
+Addresses are written as six hex bytes, `12:34:56:78:9A:BC`.
+
+**Pairing** happens when a device is first connected to. The PicoCalc
+accepts it, and says on the console what the other side may ask: a number
+to check that both show the same, or a code to type on a keyboard and end
+with Enter. An older device that asks for a PIN is given 0000. Pairings are
+kept in flash (two sectors below `OPTION`'s), so a device paired once
+connects without asking again.
+
+### Serial links
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `BT-SPP-CONNECT` | ( c-addr u -- fileid ior ) | connect to a device's serial port (SPP: a computer, a phone app, an HC-05) |
+| `BT-SPP-ACCEPT` | ( ms -- fileid ior ) | let a device connect to the PicoCalc's serial port, waiting up to ms (0: for ever) |
+| `BT-BLE-ACCEPT` | ( ms -- fileid ior ) | advertise the Nordic UART service and wait for an LE device (a phone's terminal app) to connect |
+| `BT-BLE-SERIAL` | ( conn -- fileid ior ) | the serial link of an LE device opened with `BT-LE-OPEN`: the Nordic UART service, or an HM-10's FFE1 |
+| `BT-GATT-SERIAL` | ( c-addr1 u1 c-addr2 u2 conn -- fileid ior ) | a link of any two characteristics: notifications from the first UUID, writes to the second |
+| `BT-TIMEOUT` | ( ms fileid -- ) | how long a read waits (0: for ever) |
+| `BT-AVAILABLE` | ( fileid -- n ) | bytes waiting, or -1 once the link has closed and all has been read |
+
+A link is a file id, as a UART is: `READ-FILE`, `READ-LINE`, `WRITE-FILE`,
+`WRITE-LINE`, `FLUSH-FILE` and `CLOSE-FILE` work on it. A read waits for
+at least one byte, and gives 0 bytes once the other end has closed. While
+`BT-SPP-ACCEPT` waits, the PicoCalc can be found by other devices. Up to
+four links can be open at once. The Terminal app connects over both kinds.
+
+### LE devices
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `BT-LE-OPEN` | ( c-addr u -- conn ior ) | connect to an LE device and learn its services and characteristics |
+| `BT-LE-CLOSE` | ( conn -- ) | disconnect |
+| `.BT-GATT` | ( conn -- ) | list its services and characteristics, with what each allows: R read, W write, w write without a response, N notify, I indicate |
+| `BT-GATT-READ` | ( c-addr u uuid-addr uuid-u conn -- u2 ior ) | read a characteristic's value into the buffer; u2 bytes came |
+| `BT-GATT-WRITE` | ( c-addr u uuid-addr uuid-u conn -- ior ) | write one (up to 512 bytes) |
+
+A UUID is given as text: `2A19`, or `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`.
+A device that wants pairing before it answers is paired on the way. An
+error from the device gives -363 and says which.
+
+```forth
+BT-ON  5000 BT-SCAN . .BT-FOUND
+S" 12:34:56:78:9A:BC" BT-LE-OPEN THROW VALUE DEV
+DEV .BT-GATT
+PAD 1 S" 2A19" DEV BT-GATT-READ THROW DROP  PAD C@ .   \ the battery, in %
+DEV BT-LE-CLOSE
+```
+
+### Keyboards and gamepads
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `BT-HID-CONNECT` | ( c-addr u -- ) | connect a keyboard or gamepad, Classic or LE, pairing it the first time (put it in pairing mode, and scan first for an LE one) |
+| `BT-HID-OFF` | ( -- ) | disconnect it |
+| `BT-HID?` | ( -- flag ) | is one connected? |
+| `BT-PAD` | ( -- u ) | a gamepad's buttons, button 1 in bit 0 |
+| `BT-PAD-AXIS` | ( n -- n' ) | axis 0 to 5 (X, Y, Z, RX, RY, RZ), -32768 to 32767 |
+| `BT-PAD-HAT` | ( -- n ) | the hat (d-pad): 0 up, then clockwise to 7; -1 centred |
+
+A keyboard's keys go into the console as the PicoCalc's own do, with
+Shift, Ctrl and Alt, the arrows, the function keys and the rest of a PC
+keyboard (US layout), and repeat when held; Pause is Brk. One keyboard or
+gamepad at a time. The last one is remembered: after `BT-ON` a Classic one
+connects again when a key is pressed, and an LE one is connected to when it
+wakes and advertises.
+
+### Sound to headphones
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `BT-AUDIO-CONNECT` | ( c-addr u -- ) | send the PicoCalc's sound to Bluetooth headphones or a speaker (A2DP, SBC at 44.1 or 48 kHz) |
+| `BT-AUDIO-OFF` | ( -- ) | back to the PicoCalc's speakers |
+| `BT-AUDIO?` | ( -- flag ) | is sound going to Bluetooth? |
+
+Everything the sound engine plays goes there instead of the speakers:
+notes and instruments, MOD and MIDI files, MP3 and WAV files, and videos'
+sound. `TONE` and `BEEP` when nothing else is playing still use the
+speakers. If the link goes, sound comes back to the speakers.
+
+### The console
+
+`BT-CONSOLE` ( flag -- ) shares the console with a Bluetooth terminal, as
+`TELNET-ON` does with a telnet client: while it is on, the PicoCalc can be
+found, the first device to connect to its serial port (SPP) or its Nordic
+UART service (a phone's terminal app) gets the console's output and types
+into it, and another can connect when that one leaves. `FALSE BT-CONSOLE`
+ends it.
+
+### Bluetooth errors
+
+| Code | Meaning |
+|---|---|
+| -360 | Bluetooth is off |
+| -361 | the connection failed, or the device did not answer |
+| -362 | the device does not offer that (no serial port, no such characteristic) |
+| -363 | the device refused a GATT request (the message says why) |
+
+## 15. Hardware notes
 
 | Device | Connection |
 |---|---|
@@ -1084,16 +1478,19 @@ on-board LED is wired to the wireless chip; `LED` starts the radio to reach it.
 | Keyboard and battery controller | I2C1: GP6 SDA, GP7 SCL, address 0x1F, 10 kHz; 4.7 kOhm pull-ups on the board |
 | PSRAM, 8 MB | PIO: GP20 CS, GP21 SCK, GP2 MOSI, GP3 MISO |
 | Speakers | PWM: GP26, GP27 |
-| Serial console | UART0: GP0 TX, GP1 RX |
-| Wi-Fi (Pico 2 W) | CYW43439 on the Pico module: GP23, GP24, GP25, GP29 |
+| Serial console | UART0: GP0 TX, GP1 RX (header J702 pins 3 and 2) |
+| Keyboard controller's spare serial link | UART1: GP8 TX, GP9 RX (the STM32's UART3) |
+| Side header J703 | 3.3 V, GP2, GP3, GP4, GP5, GP21, GP28, ground |
+| Wi-Fi and Bluetooth (Pico 2 W) | CYW43439 on the Pico module: GP23, GP24, GP25, GP29 |
 
 The CalcForth firmware is a normal UF2 image linked at the start of flash,
 so it can be installed by holding BOOTSEL and copying the UF2 file to the
 Pico, or from the SD card with the UF2 loader that PicoCalc SD cards carry.
 
 The only flash it writes is the 4 KB sector that keeps the `OPTION`
-settings, and only when an option changes. It keeps out of the UF2 loader's
-part of the flash:
+settings, and only when an option changes, and on a Pico 2 W the two
+sectors below it, which keep Bluetooth pairings. It keeps out of the UF2
+loader's part of the flash:
 
 - On an RP2040 (Pico, Pico W) the loader keeps the top 16 KB of flash (half
   of it for Bluetooth) and notes where the programs' part ends. CalcForth
@@ -1118,7 +1515,7 @@ and on restarts the controller. BIOS 1.6 and later also restart their I2C by
 themselves after 2.5 seconds without traffic. The serial console keeps
 working meanwhile.
 
-## 14. Writing programs
+## 16. Writing programs
 
 - Programs are plain text files; edit them on the PicoCalc with `EDIT` or on a
   computer, then `INCLUDE` them.

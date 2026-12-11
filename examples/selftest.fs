@@ -3,8 +3,8 @@
 \ Exercises every word of the system that can be checked without help:
 \ the Forth-2012 word sets, the PicoCalc's screen and its terminal modes,
 \ graphics and pictures, sound, notes, MOD and MIDI songs and sound files,
-\ keyboard controller, PSRAM, settings, clock, files and blocks, and on
-\ the Pico 2 W the network.  It takes a minute or two (longer with Wi-Fi), puts back
+\ keyboard controller, pins and PIO, PSRAM, settings, clock, files and
+\ blocks, and on the Pico 2 W the network.  It takes a minute or two (longer with Wi-Fi), puts back
 \ whatever it changes, and ends with a summary and the lines that failed.
 \
 \ Before loading it you can set:
@@ -14,8 +14,9 @@
 \   : ST-HOST S" example.com" ;   the web server for the network checks; also
 \   ST-HTTP ST-HTTPS (its URLs), ST-PORT ST-TLSPORT (80, 443), ST-PAGE (text
 \   its page contains) and ST-SRC (the URL of a Forth file to INCLUDE)
-\   TRUE CONSTANT ST-GPIO    also drive GP4, GP5 and GP28 (only with nothing
-\                            connected to them!)
+\   TRUE CONSTANT ST-GPIO    also drive GP4, GP5 and GP28, with a serial port
+\                            and PWM on GP28 (only with nothing connected to
+\                            them!)
 \
 \ SPDX-License-Identifier: MIT
 
@@ -572,6 +573,39 @@ ST-GPIO [IF]
    T{ 4 PIN-INPUT 4 PIN-PULLDOWN -> }T
 [ELSE]
    S" PIN-INPUT PIN-OUTPUT PIN-PULLUP PIN-PULLDOWN PIN! PIN@: TRUE CONSTANT ST-GPIO tries GP4, GP5, GP28" ST-SKIP
+[THEN]
+
+\ ---------------------------------------------------------------- pins, buses and PIO
+S" pins, buses and PIO" ST-GROUP
+\ the pins the PicoCalc needs are refused, and left as they are
+T{ 10 ' PIN-OUTPUT CATCH NIP 0 ' ADC@ CATCH NIP -> -353 -353 }T
+T{ 100 10 11 ' I2C-OPEN CATCH NIP NIP NIP 9600 16 17 UART-OPEN NIP -> -353 -353 }T
+T{ -10 ERROR$ S" division by zero" COMPARE 42 ERROR$ S" error 42" COMPARE -> 0 0 }T
+T{ BOARD-ID NIP ENTROPY ENTROPY = -> 16 FALSE }T
+T{ ' .PINS ST-PRINTS -> TRUE }T
+PIO: st-invert
+    pull
+    mov x, ~osr
+    mov isr, x
+    push
+;PIO
+T{ st-invert PIO-CODE NIP -> 4 }T
+ST-HOST? [IF]
+   S" PIO-SM and the words that run PIO programs: the host build has no PIO" ST-SKIP
+[ELSE]
+   0 VALUE ST-SM
+   T{ st-invert PIO-SM TO ST-SM  ST-SM PIO-START  5 ST-SM PIO-PUT  ST-SM PIO-GET -> -6 }T
+   T{ ST-SM PIO-GET? ST-SM PIO-PUT?  ST-SM PIO-STOP  ST-SM PIO-FREE -> 0 TRUE }T
+   T{ ' .PIO ST-PRINTS -> TRUE }T
+[THEN]
+ST-GPIO [IF]
+   0 VALUE ST-U
+   T{ 9600 28 28 UART-OPEN THROW TO ST-U  1000 ST-U UART-TIMEOUT -> }T
+   T{ S" CI-V" ST-U WRITE-FILE THROW ST-U FLUSH-FILE THROW 20 MS ST-U UART-AVAILABLE -> 4 }T
+   T{ PAD 10 ST-U READ-FILE THROW PAD SWAP S" CI-V" COMPARE ST-U CLOSE-FILE THROW -> 0 }T
+   T{ 1000 28 PWM-FREQ 16384 28 PWM-DUTY TRUE 28 100000 PULSE-IN 200 300 WITHIN 28 PWM-OFF -> TRUE }T
+[ELSE]
+   S" UART-OPEN on a pin, PWM and PULSE-IN: TRUE CONSTANT ST-GPIO tries GP28" ST-SKIP
 [THEN]
 
 \ ---------------------------------------------------------------- settings

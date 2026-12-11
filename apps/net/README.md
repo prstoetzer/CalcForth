@@ -2,7 +2,7 @@
 
 Programs that fetch from the Internet: the weather, news, stock prices,
 Wikipedia, a web browser for text, a Gopher client, and a terminal for
-other computers (telnet and SSH); the menu also
+other computers and devices (telnet, SSH, serial ports and Bluetooth); the menu also
 has the earthquakes from the World programs, and the space weather and
 spotting programs from the [Radio](../radio/README.md) programs. They need a Pico 2 W on Wi-Fi: set
 it up once with `WIFI-SETUP` at the prompt, and CalcForth joins the network
@@ -115,8 +115,10 @@ bookmark to `apps/net/gopher.bm` and **B** lists them.
 |---|---|
 | ![The connections (made-up ones)](images/terminal.png) | ![A connection](images/terminal-form.png) |
 
-`TERMINAL` uses another computer from the PicoCalc, over telnet, SSH or a
-plain TCP connection: a Unix shell, a bulletin board, a router's console.
+`TERMINAL` uses another computer or device from the PicoCalc, over telnet,
+SSH or a plain TCP connection, a serial port on the PicoCalc's pins, or
+Bluetooth: a Unix shell, a bulletin board, a router's or a radio's console,
+a microcontroller board. It needs CalcForth 1.2.6 or later.
 It shows the other computer's screen as a VT100 (with the xterm additions
 that programs such as `vi`, `top` and `mc` expect), a VT52, or a dumb
 terminal that just prints, using the console's terminal emulation (`TERMINAL-MODE`
@@ -128,10 +130,14 @@ new one, **E** edits one, **D** deletes one, Esc leaves. A connection has a
 name, the computer's name or address, the port (23 for telnet, 22 for
 SSH), the protocol, the emulation, the size of the letters (small: 64
 columns and 40 rows; standard: 53 x 26; large: 40 x 20) and, for SSH, the
-user to log in as. In the form, Up and Down choose a field, Enter types
-into it, Left and Right change a choice, and F2 keeps the connection. They
+user to log in as. For a serial port the computer is the **pins** and the
+port its speed in **baud**; for Bluetooth it is the **device**'s address
+(and the port is not needed). In the form, Up and Down choose a field, Enter types
+into it, Left and Right change a choice, F3 looks for Bluetooth devices
+nearby (on a Bluetooth connection), and F2 keeps the connection. They
 are kept in `apps/net/terminal.cfg`, a line each:
-`name|computer|port|protocol|emulation|letters|user`.
+`name|computer|port|protocol|emulation|letters|user`, the protocol being
+`telnet`, `ssh`, `raw`, `serial`, `spp` or `ble`.
 
 In a session every key goes to the other computer, Esc and Ctrl-C
 included: the arrows, Home, End, Ins, Del, PgUp, PgDn and the function
@@ -156,6 +162,21 @@ rows and columns.
   If a computer's key has changed, the terminal says so and does not
   connect: if you know why it changed, delete its line from that file.
 
+- **Serial** opens a UART on the pins given (`UART-OPEN` in the
+  [manual](../../docs/MANUAL.md#uarts)): two pins, TX then RX, such as
+  `4 5` (GP4 and GP5 on the side header, UART1) or `0 1` (UART0, taken
+  from the console meanwhile), or a single pin, such as `28`, for a
+  one-wire port like an Icom radio's CI-V. Any free pins work: the
+  firmware makes a UART with PIO where the chip has none. Enter sends CR.
+  A serial port has no end of its own: Brk then **D** disconnects. The
+  PicoCalc's pins are 3.3 V: a level shifter is needed for RS-232 or 5 V.
+- **SPP** connects to a Bluetooth Classic serial port (a computer, a
+  phone app, an HC-05 module), and **BLE** to a Low Energy one: the Nordic
+  UART service, or an HM-10's FFE1 characteristic. Press F3 in the form to
+  look for devices nearby and pick one; a device is paired the first time,
+  and if it asks for a code the PicoCalc shows the number to type or
+  compare. Bluetooth needs a Pico 2 W.
+
 Telnet sends everything, passwords included, as it is typed, so use it
-only on a network you trust; SSH encrypts the whole session. The terminal
-needs a Pico 2 W.
+only on a network you trust; SSH encrypts the whole session. Telnet, SSH
+and raw TCP need a Pico 2 W on Wi-Fi; a serial port works on any PicoCalc.

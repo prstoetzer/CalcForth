@@ -1,0 +1,45 @@
+v1a: 13 instructions, RP2350 only
+ .in 8 left manual 16
+ .out 4 right manual 24
+ .set 3
+ .fifo txget
+ .mov_status rxfifo < 2
+ .clock_div 2.5000
+ 0: 8090  .wrap_target
+ 1: 809B
+ 2: 20E0
+ 3: 2062
+ 4: C039
+ 5: C04A
+ 6: C013
+ 7: 20DC
+ 8: 204D
+ 9: A069
+10: E005
+11: E022
+12: A042  .wrap
+v1b: 2 instructions, RP2350 only
+ .fifo txput
+ .mov_status irq next set 3
+ 0: 8010  .wrap_target
+ 1: 801F  .wrap
+v1c: 4 instructions
+ .in 32 right auto 8
+ .mov_status txfifo < 5
+ 0: E028  .wrap_target
+ 1: E04C
+ 2: E08A
+ 3: 8040  .wrap
+v1d: 2 instructions, RP2350 only
+ .fifo putget
+ .mov_status irq prev set 6
+ 0: 8018  .wrap_target
+ 1: 8099  .wrap
+v0: 3 instructions
+ .fifo rx
+ 0: 20D2  .wrap_target
+ 1: C057
+ 2: 4000  .wrap
+names: 2 instructions, side-set 2
+ 0: 0840  .wrap_target
+ 1: E021  .wrap

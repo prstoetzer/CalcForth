@@ -13,7 +13,7 @@
 #include <setjmp.h>
 #include <string.h>
 
-#define CALCFORTH_VERSION "1.2.5"
+#define CALCFORTH_VERSION "1.2.6"
 
 /* ------------------------------------------------------------------ */
 /* Cell types                                                          */
@@ -273,6 +273,7 @@ typedef struct vm {
     cell throw_code;
     const char *abort_msg;
     cell abort_len;
+    cell abort_code; /* the ior a word returned with abort_msg, so THROW keeps the message */
     const char *err_word;   /* offending word for messages */
     cell err_wordlen;
 
@@ -297,6 +298,7 @@ extern cell prim_xt[T_NTOKENS];   /* xt of each primitive's dictionary entry */
 /* ------------------------------------------------------------------ */
 void forth_throw(cell code) __attribute__((noreturn));
 void forth_throw_msg(cell code, const char *msg) __attribute__((noreturn));
+void forth_ior_msg(cell ior, const char *msg); /* an ior's message, for its THROW or ERROR$ */
 
 static inline void push(cell x) {
     if (vm.sp <= vm.splim) forth_throw(ERR_STACK_OVER);

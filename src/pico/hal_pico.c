@@ -106,6 +106,8 @@ static void restore_time(void) {
 static uint8_t txq[TXQ], rxq[RXQ];
 static volatile uint32_t tx_head, tx_tail, rx_head, rx_tail;
 static volatile bool rx_break; /* a Ctrl+C came while the ring was full */
+static bool uart0_owned;       /* UART-OPEN has UART0: no console on it meanwhile */
+static uint32_t console_baud = 115200, uart0_rate;
 bool usb_echo = true;
 
 static void uart_irq(void) {
@@ -174,14 +176,21 @@ extern bool serial_echo, remote_console;
 #ifdef CALCFORTH_NET
 void telnet_console_byte(uint8_t b);
 #endif
+#if CALCFORTH_BT
+void bt_console_byte(uint8_t b);
+void bt_notes(void);
+#endif
 
 static void out_byte(uint8_t b) {
     if (serial_echo) {
-        uart_queue(b);
+        if (!uart0_owned) uart_queue(b);
         if (usb_echo && stdio_usb_connected()) putchar_raw(b);
     }
 #ifdef CALCFORTH_NET
     if (remote_console) telnet_console_byte(b);
+#endif
+#if CALCFORTH_BT
+    if (remote_console) bt_console_byte(b);
 #endif
 }
 
@@ -231,14 +240,14 @@ void serial_service(void) {
     /* Only as much as the console can keep: the rest waits in the ring (the
      * USB-C port cannot be asked to wait), or with the USB host, which holds
      * back until there is room. */
-    while (rx_tail != rx_head && io_serial_room() > 0) {
+    while (!uart0_owned && rx_tail != rx_head && io_serial_room() > 0) {
         uint8_t c = rxq[rx_tail];
         rx_tail = (rx_tail + 1) % RXQ;
         io_serial_rx(c);
     }
     if (rx_break) {
         rx_break = false;
-        io_serial_rx(3);
+        if (!uart0_owned) io_serial_rx(3);
     }
     int c;
     while (io_serial_room() > 0 && (c = getchar_timeout_us(0)) >= 0) io_serial_rx(c);
@@ -311,6 +320,9 @@ int hal_console_rows(void) { return con_ready() ? con_rows() : 24; }
 void hal_console_error_color(bool on) { forth_puts(on ? "\033[91m" : "\033[0m"); }
 void hal_prompt_hook(void) {
     extern void sys_status_update(void);
+#if CALCFORTH_BT
+    bt_notes(); /* what pairing had to say meanwhile */
+#endif
     sys_status_update();
 }
 void hal_error_hook(cell code) { (void)code; }
@@ -381,14 +393,75 @@ void hal_led(int on) {
 
 void pico_hal_init(void) { restore_time(); }
 
+/* ---------------- UART0 for a program (UART-OPEN 0 1) ---------------- */
+/* While a program has UART0, console output still goes to the Pico's USB
+ * port and the screen, and what arrives on UART0 is the program's. */
+static void tx_drain(void) {
+    uint64_t until = time_us_64() + 200000;
+    while ((tx_tail != tx_head || (uart_get_hw(UART_ID)->fr & UART_UARTFR_BUSY_BITS)) && time_us_64() < until)
+        tight_loop_contents();
+}
+
+bool hal_uart0_claim(uint32_t baud) {
+    if (uart0_owned) return false;
+    tx_drain();
+    uart0_owned = true;
+    uart0_rate = uart_set_baudrate(UART_ID, baud);
+    uart_set_format(UART_ID, 8, 1, UART_PARITY_NONE);
+    uint32_t irq = save_and_disable_interrupts();
+    rx_tail = rx_head;
+    rx_break = false;
+    restore_interrupts(irq);
+    return true;
+}
+
+void hal_uart0_release(void) {
+    if (!uart0_owned) return;
+    tx_drain();
+    uart_set_baudrate(UART_ID, console_baud);
+    uart_set_format(UART_ID, 8, 1, UART_PARITY_NONE);
+    uint32_t irq = save_and_disable_interrupts();
+    rx_tail = rx_head;
+    restore_interrupts(irq);
+    uart0_owned = false;
+}
+
+bool hal_uart0_owned(void) { return uart0_owned; }
+uint32_t hal_uart0_baud(uint32_t baud) {
+    if (baud) uart0_rate = uart_set_baudrate(UART_ID, baud);
+    return uart0_rate;
+}
+void hal_uart0_format(int bits, int parity, int stop) {
+    uart_set_format(UART_ID, (uint)bits, (uint)stop,
+                    parity == 1 ? UART_PARITY_ODD : parity == 2 ? UART_PARITY_EVEN : UART_PARITY_NONE);
+}
+int hal_uart0_avail(void) { return (int)((rx_head + RXQ - rx_tail) % RXQ); }
+int hal_uart0_getc(void) {
+    if (rx_tail == rx_head) return -1;
+    uint8_t c = rxq[rx_tail];
+    rx_tail = (rx_tail + 1) % RXQ;
+    return c;
+}
+bool hal_uart0_room(void) { return (tx_head + 1) % TXQ != tx_tail; }
+void hal_uart0_putc(uint8_t c) { uart_queue(c); }
+bool hal_uart0_sending(void) { return tx_tail != tx_head || (uart_get_hw(UART_ID)->fr & UART_UARTFR_BUSY_BITS); }
+void hal_uart0_clear(void) {
+    uint32_t irq = save_and_disable_interrupts();
+    rx_tail = rx_head;
+    restore_interrupts(irq);
+}
+
 /* ---------------- settings that OPTION keeps ---------------- */
-void hal_serial_baud(uint32_t baud) { uart_set_baudrate(UART_ID, baud); }
+void hal_serial_baud(uint32_t baud) {
+    console_baud = baud;
+    if (!uart0_owned) uart_set_baudrate(UART_ID, baud);
+}
 void hal_usb_echo(bool on) { usb_echo = on; }
 uint lcd_bus_set_khz(uint khz);
 void hal_lcd_khz(uint32_t khz) { lcd_bus_set_khz(khz); }
 
 /* ---------------- platform words ---------------- */
-static void w_baud(void) { uart_set_baudrate(UART_ID, (uint)pop()); }
+static void w_baud(void) { hal_serial_baud((uint32_t)pop()); }
 static void w_usb_on(void) { usb_echo = true; }
 static void w_usb_off(void) { usb_echo = false; }
 static void w_usb_q(void) { push(FLAG(stdio_usb_connected())); }

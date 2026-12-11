@@ -449,7 +449,9 @@ def link_xrefs(soup, root, chapter_ids):
 def build_chapters(md_text, blocks, stats):
     md = markdown.Markdown(extensions=['tables', 'sane_lists', 'smarty'],
                            extension_configs={'smarty': {'smart_dashes': False}})
-    soup = BeautifulSoup(md.convert(md_text), 'html.parser')
+    # a | in a table cell is written \| (GitHub shows |, even in code), but
+    # Python-Markdown keeps the backslash inside code
+    soup = BeautifulSoup(md.convert(md_text).replace('\\|', '|'), 'html.parser')
 
     for p in soup.find_all('p'):
         m = re.fullmatch(r'CFCODEBLOCK(\d+)X', p.get_text().strip())

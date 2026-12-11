@@ -55,6 +55,7 @@ add_executable(calcforth
     ${FATFS_DIR}/ffunicode.c)
 
 pico_generate_pio_header(calcforth ${CMAKE_CURRENT_LIST_DIR}/src/pico/psram.pio)
+pico_generate_pio_header(calcforth ${CMAKE_CURRENT_LIST_DIR}/src/pico/hw_uart.pio)
 
 target_include_directories(calcforth PRIVATE
     ${FATFS_DIR}
@@ -103,6 +104,23 @@ if (CALCFORTH_NET)
     # CYW43_PIO_CLOCK_DIV_DYNAMIC: the radio's bus clock follows OPTION CPU-SPEED
     target_compile_definitions(calcforth PRIVATE CALCFORTH_NET=1 CYW43_HOST_NAME=\"picocalc\" CYW43_PIO_CLOCK_DIV_DYNAMIC=1)
     target_link_libraries(calcforth pico_cyw43_arch_lwip_poll pico_lwip_mbedtls pico_mbedtls)
+    # Bluetooth on the Pico 2 W (the Pico W has too little RAM for it):
+    # BTstack's Classic and LE parts, the CYW43439's HCI transport (which
+    # turns on CYW43_ENABLE_BLUETOOTH and the combined firmware), and SBC
+    # for headphones.  bt.c starts BTstack itself, keeping pairings beside
+    # OPTION's sector, so pico_btstack_cyw43 is not linked.
+    if (PICO_PLATFORM MATCHES "rp2350" AND TARGET pico_btstack_base)
+        target_compile_definitions(calcforth PRIVATE CALCFORTH_BT=1)
+        target_include_directories(calcforth PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/net/bt)
+        target_link_libraries(calcforth
+            pico_btstack_ble
+            pico_btstack_classic
+            pico_btstack_hci_transport_cyw43
+            pico_btstack_run_loop_async_context
+            pico_btstack_sbc_encoder)
+        pico_btstack_make_gatt_header(calcforth PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/net/bt/cf_gatt.gatt
+            ${PICO_BTSTACK_PATH}/src/ble/gatt-service)
+    endif()
 endif()
 
 target_compile_definitions(calcforth PRIVATE
@@ -134,6 +152,8 @@ target_link_libraries(calcforth
     hardware_flash
     hardware_vreg
     pico_flash
+    pico_unique_id
+    pico_rand
     hardware_sync)
 
 pico_enable_stdio_usb(calcforth 1)
@@ -142,6 +162,6 @@ pico_enable_stdio_uart(calcforth 0)
 pico_set_printf_implementation(calcforth compiler)
 pico_set_program_name(calcforth "CalcForth")
 pico_set_program_description(calcforth "Forth-2012 system for the ClockworkPi PicoCalc")
-pico_set_program_version(calcforth "1.2.5")
+pico_set_program_version(calcforth "1.2.6")
 set_target_properties(calcforth PROPERTIES OUTPUT_NAME ${OUTNAME})
 pico_add_extra_outputs(calcforth)

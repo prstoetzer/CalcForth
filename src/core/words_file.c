@@ -108,6 +108,20 @@ void *file_stream(cell fid, const stream_ops_t *ops) {
     return s && s->ops == ops ? s->h : NULL;
 }
 
+/* bytes a stream has read ahead (for READ-LINE) and not handed out yet */
+cell file_stream_buffered(cell fid) {
+    fslot_t *s = slot(fid);
+    return s && s->ops && s->rlen > s->rpos ? (cell)(s->rlen - s->rpos) : 0;
+}
+
+void file_stream_discard(cell fid) {
+    fslot_t *s = slot(fid);
+    if (s && s->ops) {
+        s->rpos = s->rlen = 0;
+        s->skip_lf = false;
+    }
+}
+
 static int slot_close(fslot_t *s) {
     int r = s->ops ? s->ops->close(s->h) : (fs_close(s->h) ? ERR_CLOSE_FILE : 0);
     s->used = false;
@@ -473,9 +487,7 @@ void included(const char *s, cell n) {
     if (r) {
         static char msg[280];
         snprintf(msg, sizeof msg, "%s", path);
-        vm.abort_msg = msg;
-        vm.abort_len = (cell)strlen(msg);
-        forth_throw(r == ERR_NO_MEDIA ? ERR_NO_MEDIA : ERR_NO_FILE);
+        forth_throw_msg(r == ERR_NO_MEDIA ? ERR_NO_MEDIA : ERR_NO_FILE, msg);
     }
     note_included(path);
     include_file(fid, keep_name(path));
@@ -540,9 +552,7 @@ static void need_fs(void) {
 static void fail_path(cell code, const char *path) {
     static char msg[280];
     snprintf(msg, sizeof msg, "%s", path);
-    vm.abort_msg = msg;
-    vm.abort_len = (cell)strlen(msg);
-    forth_throw(code);
+    forth_throw_msg(code, msg);
 }
 
 static void print_size(uint64_t sz) {

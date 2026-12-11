@@ -174,6 +174,10 @@ static bool start(void) {
 }
 
 uint32_t snd_rate(void) { return rate; }
+/* the output changed while the engine ran (Bluetooth headphones came or went) */
+void snd_output_rate(uint32_t r) {
+    if (r) rate = r;
+}
 bool snd_running(void) { return running; }
 
 /* ---------------------------------------------------------------- the streams */

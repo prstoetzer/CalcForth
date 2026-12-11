@@ -12,6 +12,9 @@
 #include "lwip/altcp.h"
 #include "lwip/altcp_tcp.h"
 #include "net.h"
+#if CALCFORTH_BT
+#include "bt.h"
+#endif
 
 #define OUTSZ 4096
 
@@ -65,7 +68,11 @@ static void flush_out(void) {
 }
 
 static void detach(void) {
+#if CALCFORTH_BT
+    remote_console = bt_console_connected(); /* a Bluetooth terminal may still share it */
+#else
     remote_console = false;
+#endif
     authed = false;
     out_count = 0;
     if (held) {

@@ -1,0 +1,9 @@
+// CalcForth's GATT database (bt.c): its name, and the Nordic UART
+// service that phone and computer terminal apps know (BT-BLE-ACCEPT,
+// BT-CONSOLE).
+PRIMARY_SERVICE, GAP_SERVICE
+CHARACTERISTIC, GAP_DEVICE_NAME, READ | DYNAMIC,
+// GAP Appearance: a generic computer, 0x0080
+CHARACTERISTIC, GAP_APPEARANCE, READ, 80 00
+
+#import <nordic_spp_service.gatt>

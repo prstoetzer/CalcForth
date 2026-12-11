@@ -1,6 +1,6 @@
 # Programming the PicoCalc in Forth
 
-A tutorial for [CalcForth](../../README.md) 1.2.5 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
+A tutorial for [CalcForth](../../README.md) 1.2.6 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
 
 ## Contents
 
@@ -43,7 +43,7 @@ Forth is small enough to understand completely. The whole language is a dictiona
 
 ### What you need
 
-- A PicoCalc running CalcForth 1.2.5. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
+- A PicoCalc running CalcForth 1.2.6. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
 - An SD card, from Chapter 13 on, to keep your programs.
 - For Part III, a Pico 2 W and a 2.4 GHz Wi-Fi network.
 
@@ -1722,7 +1722,7 @@ Every error has a number. Behind the scenes, the word that found the problem *th
 | −14 | interpreting a compile-only word |
 | −28 | user interrupt (Brk) |
 
-CalcForth adds −300 for a missing SD card, and −310 to −324 for network errors, which Chapters 19 to 21 describe. Appendix A lists them all.
+CalcForth adds −300 for a missing SD card, −310 to −324 for network errors, which Chapters 19 to 21 describe, and −350 to −363 for pins, buses and Bluetooth, which Chapters 18 and 20 describe. Appendix A lists them all.
 
 ### ABORT"
 
@@ -1760,6 +1760,12 @@ After an error, `CATCH` puts the stack back to the depth it had before the word 
    ['] SAFE-DIV CATCH IF 2DROP ." can't divide by zero" ELSE . THEN ;
 10 2 DIVIDE       \ → 5
 10 0 DIVIDE       \ → can't divide by zero
+```
+
+`ERROR$` ( n -- c-addr u ) gives the message for an error number, so a program that has caught an error can still say what went wrong:
+
+```forth
+-10 ERROR$ TYPE   \ → division by zero
 ```
 
 Brk is an error too, number −28, so `CATCH` can catch it. A program can use that to tidy up when it is interrupted, then pass the error on.
@@ -2859,7 +2865,7 @@ S" /music/tune.mod" LOAD-FILE MOD-PLAY THROW
 
 ## 18. The PicoCalc's hardware
 
-This chapter collects the words for the rest of the PicoCalc: the battery, the lights, the clock, the extra 8 MB of memory, the pins on the expansion header, the processor itself, and the settings that stay when the PicoCalc is switched off. Most of them only make sense on a real PicoCalc, so their examples say so.
+This chapter collects the words for the rest of the PicoCalc: the battery, the lights, the clock, the extra 8 MB of memory, the processor itself, the pins on the side with the serial ports, buses and PIO programs that can use them, and the settings that stay when the PicoCalc is switched off. Most of them only make sense on a real PicoCalc, so their examples say so.
 
 ### Battery and power
 
@@ -2982,7 +2988,7 @@ S" Hello, PSRAM" 1000 SWAP >PSRAM
 
 ### Pins
 
-Pins that the PicoCalc does not use itself, and that its expansion header brings out, can be used for your own electronics. Check your PicoCalc's documentation to see which pins its header has; Appendix A lists the pins that the PicoCalc uses, which must be left alone. On a Pico 2 W, the pins of the wireless chip are refused.
+Most of the Pico's pins belong to the PicoCalc: the screen, the SD card, the keyboard controller, the PSRAM and the speakers. The ones left for your own electronics come out on the side header J703: GP2, GP3, GP4, GP5, GP21 and GP28, with 3.3 volts and ground beside them. GP2, GP3 and GP21 are the PSRAM's until `PSRAM-OFF` lets them go, and GP28 can also read voltages. `.PINS` lists every pin and what has it.
 
 | Word | Stack | Meaning |
 |---|---|---|
@@ -2990,8 +2996,15 @@ Pins that the PicoCalc does not use itself, and that its expansion header brings
 | `PIN-PULLUP` `PIN-PULLDOWN` | ( pin -- ) | an input with a pull-up or pull-down resistor |
 | `PIN!` | ( flag pin -- ) | set an output high or low |
 | `PIN@` | ( pin -- flag ) | read a pin |
-| `ADC@` | ( channel -- u ) | a 12-bit reading, 0 to 4095, from analogue channel 0 to 3 (4 is the thermometer) |
+| `ADC@` | ( channel -- u ) | a 12-bit reading, 0 to 4095, from analogue channel 2 (pin 28); 4 is the thermometer |
 | `LED` | ( flag -- ) | the Pico's own LED, inside the case |
+| `.PINS` | ( -- ) | every pin: what uses it, and where the free ones are |
+
+The words that set a pin up or drive it refuse a pin the PicoCalc needs, and say why:
+
+```forth
+10 PIN-OUTPUT     \ → those pins cannot do that: GP10 is used by the screen
+```
 
 This flashes an LED connected to a pin five times. The pin number here, 28, is only an example:
 
@@ -3009,6 +3022,50 @@ An analogue reading is a fraction of 3.3 volts. `ADC@` channel 2 reads pin 28:
 : .VOLTS ( -- ) 2 ADC@ 3300 4095 */ . ." mV" ;
 .VOLTS
 ```
+
+### Serial ports
+
+Many devices talk over a serial line: GPS receivers, radios, other microcontrollers. `UART-OPEN` makes a serial port on two pins, transmit then receive, and gives a file id, so the file words from Chapter 13 read and write it. Any free pins will do: where the chip has no serial port of its own on them, CalcForth makes one with PIO (below).
+
+With a wire from GP4 to GP5, a port hears what it sends:
+
+```forth
+\ Needs GP4 joined to GP5
+9600 4 5 UART-OPEN THROW VALUE U
+S" Hello, pins" U WRITE-LINE THROW  U FLUSH-FILE THROW
+PAD 80 U READ-LINE THROW DROP PAD SWAP TYPE   \ → Hello, pins
+U CLOSE-FILE THROW
+```
+
+A read waits for something to come; `UART-TIMEOUT` sets how long, and `UART-AVAILABLE` says how many bytes are waiting, so a program can look without waiting. Give the same pin twice for a one-wire port, the kind Icom's radios use for CI-V: the PicoCalc pulls the line low to send, and hears its own bytes on the way, as every device on such a line does. The pins are 3.3 volts: RS-232 and 5-volt devices need a level shifter between. The Terminal app connects to a serial port too, to use a device's console from the PicoCalc's keyboard.
+
+### I2C, SPI, PWM and PIO
+
+Sensors, displays and memories often speak I2C, two wires shared by many devices, each at its own address. `I2C-OPEN` takes the speed in kilohertz and the two pins, `I2C-SCAN` lists who answers, and `I2C-REG@` and `I2C-REG!` read and write a device's registers. With a memory chip at address $50:
+
+```forth
+100 4 5 I2C-OPEN  I2C-SCAN               \ → $50
+$42 7 $50 I2C-REG!  7 $50 I2C-REG@ .     \ → 66
+I2C-CLOSE
+```
+
+SPI is faster and uses more wires; `SPI-OPEN` and `SPI-XFER` drive it. `PWM-FREQ` and `PWM-DUTY` make a square wave on a pin, for a buzzer or an LED's brightness, and `PWM-US` gives the pulses a model servo wants. `PIN-EDGES` counts a pin's changes and `PULSE-IN` times a pulse, to the microsecond. The manual has the details of all of them.
+
+PIO is the Pico's own: small machines beside the processor that run programs of a few instructions, each taking an exact number of clock cycles, for signals too fast or too precise for Forth to make itself. Their programs are written in an assembly language of their own, and `PIO:` assembles one:
+
+```forth
+PIO: square
+.side_set 1
+    nop side 1 [7]       ; 8 cycles high
+    nop side 0 [7]       ; 8 cycles low
+;PIO
+square .PIO-CODE
+\ → square: 2 instructions, side-set 1
+\ →  0: B742  .wrap_target
+\ →  1: A742  .wrap
+```
+
+`.PIO-CODE` shows the instructions it made. On the PicoCalc, `PIO-SM` loads the program into a machine, `PIO-SIDE-PINS` and `PIO-PINDIRS` give it a pin, `PIO-CLOCK` sets its pace, and `PIO-START` sets it going: at 1.6 MHz this one makes a 100 kHz square wave, steady whatever the processor is doing. Programs written for the Raspberry Pi SDK, such as the one that drives strings of WS2812 LEDs, can be pasted in as they are, a whole `.pio` file at a time.
 
 ### Settings that stay
 
@@ -3063,6 +3120,7 @@ The Settings program in the apps (Appendix C) sets all of these from a menu.
 4. Use PSRAM to keep a million bytes, more than the dictionary can hold, set each one to its address modulo 256, and check a few of them.
 5. Time `FIB` from Chapter 6 for 20 and for 25 with `TIME-IT`. How many times slower is the second, and why?
 6. Make the PicoCalc start with the largest font and bright yellow letters on blue, switch it off and on to see, then put the three settings back as they were.
+7. Join GP4 to GP5 with a wire, and write `ECHO-TEST ( c-addr u -- flag )`, which sends a line out of a serial port on those pins at 115200 baud and checks that the same line comes back.
 
 ## 19. Getting online
 
@@ -3215,6 +3273,15 @@ Network words report trouble with an ior, which `THROW` turns into an error with
 | −322 | no Wi-Fi on this board |
 | −323 | connection closed |
 | −324 | port already in use |
+| −350 | no answer from the I2C device |
+| −351 | timed out |
+| −352 | in use already |
+| −353 | those pins cannot do that |
+| −354 | error in a PIO program |
+| −360 | Bluetooth is off |
+| −361 | the Bluetooth connection failed |
+| −362 | the device does not offer that |
+| −363 | the device refused (GATT error) |
 
 Waiting for the network never locks up the PicoCalc: the keyboard keeps working, and Brk ends any wait with ior −28.
 
@@ -3375,6 +3442,20 @@ SH CLOSE-FILE THROW
 ```
 
 The key is what makes SSH safe, but only if you check it. A computer shows its own fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`; compare the two the first time you connect, and keep the key, so that a different one next time can warn you that something is pretending to be that computer. The Terminal program in the apps does this for you, with the keys in `apps/net/known_hosts`, and shows the other computer's screen as a VT100 (Appendix C).
+
+### Bluetooth
+
+A Pico 2 W has Bluetooth as well as Wi-Fi. `BT-ON` starts it; `BT-SCAN` looks for devices nearby for a number of milliseconds and `.BT-FOUND` lists them, each with its address. A serial link over Bluetooth is a file id, like a TCP connection:
+
+```forth
+\ On a Pico 2 W, with a computer or a module that offers a serial port
+BT-ON  5000 BT-SCAN .  .BT-FOUND
+S" 12:34:56:78:9A:BC" BT-SPP-CONNECT THROW VALUE LINK
+S" Hello over Bluetooth" LINK WRITE-LINE THROW
+LINK CLOSE-FILE THROW
+```
+
+The address here is made up: use one from the list. The first connection pairs the two devices, and the PicoCalc shows any number the other side asks you to check. `BT-SPP-ACCEPT` waits for another device to connect instead, and `BT-BLE-ACCEPT` does the same for the Low Energy terminal apps that phones have. Bluetooth keyboards type into the console once `BT-HID-CONNECT` has connected them, gamepads give their buttons and sticks to `BT-PAD` and `BT-PAD-AXIS`, and `BT-AUDIO-CONNECT` sends the PicoCalc's sound to headphones. The manual's Bluetooth section lists every word.
 
 ### Limits
 
@@ -3712,7 +3793,7 @@ This appendix gathers the words of this book in one place, by subject, with the 
 | Compiling | `IMMEDIATE` `POSTPONE` `[` `]` `LITERAL` `EVALUATE` | 9 |
 | Floating point | `F+` `F-` `F*` `F/` `F.` `FS.` `FE.` `F.R` `FSQRT` `F**` `FSIN` `FCOS` `FTAN` `FATAN2` `FSINCOS` `FEXP` `FLN` `FLOG` `PI` `DEG>RAD` `RAD>DEG` `FHYPOT` `S>F` `F>S` `FROUND>S` `FLOOR` `FROUND` `FDUP` `FDROP` `FSWAP` `FOVER` `FPICK` `F@` `F!` `FVARIABLE` `FCONSTANT` `FVALUE` `PRECISION` `SET-PRECISION` | 10 |
 | Locals | `{: a b \| c -- d :}` `TO` `+TO` | 11 |
-| Errors | `THROW` `CATCH` `ABORT` `ABORT"` | 11 |
+| Errors | `THROW` `CATCH` `ABORT` `ABORT"` `ERROR$` | 11 |
 | Word lists | `ORDER` `VOCABULARY` `ALSO` `PREVIOUS` `ONLY` `FORTH` `DEFINITIONS` `WORDLIST` `GET-ORDER` `SET-ORDER` | 12 |
 | Heap | `ALLOCATE` `FREE` `RESIZE` `HEAP-UNUSED` | 12 |
 | Conditional compiling | `[IF]` `[ELSE]` `[THEN]` `[DEFINED]` `[UNDEFINED]` | 12 |
@@ -3739,7 +3820,10 @@ This appendix gathers the words of this book in one place, by subject, with the 
 | The Pico | `CPU-TEMP` `CPU-MHZ` `CPU-MHZ?` `LCD-MHZ` `KEYBOARD?` `.KBD` `SD?` `REBOOT` `BOOTSEL` | 18 |
 | Settings | `OPTION` (`OPTION LIST`, `OPTION RESET`) `OPTION@` | 18 |
 | PSRAM | `PSRAM-SIZE` `.PSRAM` `PSRAM@` `PSRAM!` `PSRAMC@` `PSRAMC!` `>PSRAM` `PSRAM>` | 18 |
-| Pins | `PIN-INPUT` `PIN-OUTPUT` `PIN-PULLUP` `PIN-PULLDOWN` `PIN!` `PIN@` `ADC@` `LED` | 18 |
+| Pins | `PIN-INPUT` `PIN-OUTPUT` `PIN-PULLUP` `PIN-PULLDOWN` `PIN!` `PIN@` `ADC@` `LED` `.PINS` | 18 |
+| Serial ports | `UART-OPEN` `UART-TIMEOUT` `UART-AVAILABLE`, and the file words | 18 |
+| Buses and signals | `I2C-OPEN` `I2C-SCAN` `I2C-REG@` `I2C-REG!` `I2C-CLOSE` `SPI-OPEN` `SPI-XFER` `PWM-FREQ` `PWM-DUTY` `PWM-US` `PIN-EDGES` `PULSE-IN` | 18 |
+| PIO | `PIO:` `.PIO-CODE` `PIO-SM` `PIO-SIDE-PINS` `PIO-PINDIRS` `PIO-CLOCK` `PIO-START` | 18 |
 | Serial and USB | `SERIAL-ON` `SERIAL-OFF` `BAUD` `USB-ON` `USB-OFF` `USB?` | 22 |
 
 ### The Pico 2 W
@@ -3753,6 +3837,7 @@ This appendix gathers the words of this book in one place, by subject, with the 
 | SSH | `SSH-OPEN` `SSH-HOST-KEY` `SSH-LOGIN` `SSH-SHELL` | 20 |
 | The web | `CURL` `WGET` `HTTP-GET` `HTTP-POST` `HTTP-STATUS` `TLS-CA` `TLS-CA-OFF`, and `INCLUDE` with a URL | 21 |
 | Remote console | `TELNET-ON` `TELNET-OFF` `TELNET-PASSWORD` | 22 |
+| Bluetooth | `BT-ON` `BT-SCAN` `.BT-FOUND` `BT-SPP-CONNECT` `BT-SPP-ACCEPT` `BT-BLE-ACCEPT` `BT-HID-CONNECT` `BT-PAD` `BT-PAD-AXIS` `BT-AUDIO-CONNECT` | 20 |
 
 ### Error codes
 
@@ -4732,6 +4817,17 @@ OPTION PAPER BLUE
 OPTION FONT DEFAULT
 OPTION INK DEFAULT
 OPTION PAPER DEFAULT
+```
+
+**7.** The port is opened once, outside the word. `WRITE-LINE` sends the line with an end of line, `READ-LINE` reads it back without one, and `COMPARE` gives 0 when the two are the same:
+
+```forth
+\ Needs GP4 joined to GP5
+115200 4 5 UART-OPEN THROW VALUE WIRE
+: ECHO-TEST ( c-addr u -- flag )
+   2DUP WIRE WRITE-LINE THROW  WIRE FLUSH-FILE THROW
+   PAD 80 WIRE READ-LINE THROW DROP  PAD SWAP COMPARE 0= ;
+S" Testing, testing" ECHO-TEST .   \ → -1
 ```
 
 ### Chapter 19

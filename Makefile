@@ -74,6 +74,7 @@ test: host host32
 	tests/apps/run.sh build/host/calcforth
 	python3 tests/paste.py build/host32/calcforth
 	python3 tests/paste.py build/host/calcforth
+	python3 tests/apps/terminal_serial.py build/host/calcforth
 
 # the apps library checks on their own
 test-apps: host host32
@@ -90,7 +91,16 @@ $(BOOK_PDF): docs/book/README.md $(wildcard docs/book/images/*) docs/book/pdf/bu
 
 book: $(BOOK_PDF)
 
+# EPUB editions of the book, the manual, the apps' guides and the README, for
+# the Books app (copy them to /books on the SD card) or any e-book reader
+epub:
+	python3 -I tools/make-epub.py -o build/epub
+
+# the apps for the SD card, with the EPUB editions in books/, as the release has it
+apps-zip: epub
+	python3 -I tools/make-apps-zip.py -o dist/calcforth-apps.zip
+
 clean:
 	rm -rf build
 
-.PHONY: all host host32 host-net test test-apps test-net firmware book clean
+.PHONY: all host host32 host-net test test-apps test-net firmware book epub apps-zip clean

@@ -1,18 +1,25 @@
-\ terminal.fs -- Terminal: use another computer from the PicoCalc, over
-\ telnet, SSH or a plain TCP connection, showing it as a VT100 (with the
-\ xterm additions programs expect), a VT52 or a dumb terminal. It needs a
-\ Pico 2 W with Wi-Fi.
+\ terminal.fs -- Terminal: use another computer or device from the PicoCalc,
+\ over telnet, SSH or a plain TCP connection (Pico 2 W with Wi-Fi), a serial
+\ port on the PicoCalc's pins (any PicoCalc), or Bluetooth (Pico 2 W),
+\ showing it as a VT100 (with the xterm additions programs expect), a VT52
+\ or a dumb terminal.
 \ The Internet menu, or  INCLUDE apps/net/terminal.fs  then  TERMINAL
 \
 \ The connections are kept in apps/net/terminal.cfg, a line each:
 \   name|computer|port|protocol|emulation|letters|user
-\ protocol telnet, ssh or raw; emulation vt100, vt52 or dumb; letters 0
-\ (small: 64 x 40), 1 (53 x 26) or 2 (large: 40 x 20). SSH keys that have
-\ been trusted are kept in apps/net/known_hosts.
+\ protocol telnet, ssh, raw, serial, spp or ble; emulation vt100, vt52 or
+\ dumb; letters 0 (small: 64 x 40), 1 (53 x 26) or 2 (large: 40 x 20).
+\ For serial, the computer field holds the pins (TX and RX, such as 4 5, or
+\ one pin for a one-wire port such as Icom's CI-V) and the port its speed in
+\ baud; for spp (Bluetooth Classic's serial port) and ble (the Nordic UART
+\ service or an HM-10 module) it holds the device's address, and F3 in the
+\ form finds devices nearby. SSH keys that have been trusted are kept in
+\ apps/net/known_hosts.
 \
 \ In a session every key goes to the other computer, Esc and Ctrl-C
 \ included, except Brk (Shift+Esc), which opens the terminal's own menu.
 
+[UNDEFINED] UART-OPEN [IF] .( Terminal needs CalcForth 1.2.6 or later ) CR ABORT [THEN]
 REQUIRE apps/lib/screen.fs
 REQUIRE apps/lib/tcp.fs
 DECIMAL
@@ -38,7 +45,14 @@ CREATE RECS #MAX 1+ /REC * ALLOT   0 VALUE #RECS   \ and one more, to edit in
 : R-EMU ( rec -- addr )  /TEXTS + 2 CELLS + ;    \ the TERMINAL-MODE: 1 VT100, 2 VT52, 3 dumb
 : R-FONT ( rec -- addr )  /TEXTS + 3 CELLS + ;
 0 CONSTANT P-TELNET   1 CONSTANT P-SSH   2 CONSTANT P-RAW
-: PROTO$ ( n -- c-addr u )  CASE P-SSH OF S" ssh" ENDOF P-RAW OF S" raw" ENDOF S" telnet" ROT ENDCASE ;
+3 CONSTANT P-SERIAL   4 CONSTANT P-SPP   5 CONSTANT P-BLE   6 CONSTANT #PROTOS
+: PROTO$ ( n -- c-addr u )
+  CASE P-SSH OF S" ssh" ENDOF P-RAW OF S" raw" ENDOF P-SERIAL OF S" serial" ENDOF
+    P-SPP OF S" spp" ENDOF P-BLE OF S" ble" ENDOF S" telnet" ROT ENDCASE ;
+: BT-PROTO? ( n -- flag )  DUP P-SPP = SWAP P-BLE = OR ;
+: NET-PROTO? ( n -- flag )  P-SERIAL < ;
+: DEFAULT-PORT ( proto -- port )
+  CASE P-TELNET OF 23 ENDOF P-SSH OF 22 ENDOF P-RAW OF 23 ENDOF P-SERIAL OF 9600 ENDOF 0 SWAP ENDCASE ;
 : EMU$ ( n -- c-addr u )  CASE 2 OF S" vt52" ENDOF 3 OF S" dumb" ENDOF S" vt100" ROT ENDCASE ;
 : BLANK-REC ( rec -- )
   DUP /REC ERASE  23 OVER R-PORT !  P-TELNET OVER R-PROTO !  1 OVER R-EMU !  1 SWAP R-FONT ! ;
@@ -52,7 +66,7 @@ CREATE CFG-LN 200 ALLOT
   i u < IF a i + 1+  u i - 1- ELSE a u + 0 THEN  a i ;
 : >N ( c-addr u -- n )  0 0 2SWAP >NUMBER 2DROP D>S ;
 : PROTO# ( c-addr u -- n )
-  2DUP S" ssh" COMPARE 0= IF 2DROP P-SSH EXIT THEN  S" raw" COMPARE 0= IF P-RAW ELSE P-TELNET THEN ;
+  #PROTOS 0 DO 2DUP I PROTO$ COMPARE 0= IF 2DROP I UNLOOP EXIT THEN LOOP  2DROP P-TELNET ;
 : EMU# ( c-addr u -- n )
   2DUP S" vt52" COMPARE 0= IF 2DROP 2 EXIT THEN  S" dumb" COMPARE 0= IF 3 ELSE 1 THEN ;
 : PARSE-REC ( c-addr u rec -- )
@@ -64,7 +78,11 @@ CREATE CFG-LN 200 ALLOT
   SPLIT| TRIM EMU# r R-EMU !
   SPLIT| TRIM >N 0 MAX 2 MIN r R-FONT !
   SPLIT| TRIM r R-USER /USER PLACE-MAX  2DROP
-  r R-PORT @ 1 65536 WITHIN 0= IF r R-PROTO @ P-SSH = IF 22 ELSE 23 THEN r R-PORT ! THEN ;
+  r R-PROTO @ CASE
+    P-SERIAL OF r R-PORT @ 50 4000001 WITHIN 0= IF 9600 r R-PORT ! THEN ENDOF
+    DUP BT-PROTO? IF 0 r R-PORT ! THEN
+    r R-PORT @ 1 65536 WITHIN 0= IF r R-PROTO @ DEFAULT-PORT r R-PORT ! THEN
+  ENDCASE ;
 : LOAD-RECS ( -- )
   0 TO #RECS
   CFG$ R/O OPEN-FILE IF DROP EXIT THEN {: f :}
@@ -84,11 +102,14 @@ CREATE CFG-LN 200 ALLOT
 \ ---------------------------------------------------------------- choosing one
 0 VALUE CHOSEN
 : REC-THING ( i row -- )   \ a line of the list, for LIST-PICK
-  {: i row :}
+  {: i row | p :}
   i #RECS = IF 0 row S"  New connection..." 53 AT-FIELD EXIT THEN
   $CLEAR BL $C+ i REC R-NAME COUNT $+ 21 $PAD
-  i REC R-HOST COUNT 22 MIN $+ [CHAR] : $C+ i REC R-PORT @ N>$ $+ 46 $PAD
-  i REC R-PROTO @ PROTO$ $+  0 row 53 $AT-FIELD ;
+  i REC R-PROTO @ TO p
+  p P-SERIAL = IF S" pins " $+ i REC R-HOST COUNT 9 MIN $+ S"  @" $+ i REC R-PORT @ N>$ $+
+  ELSE p BT-PROTO? IF i REC R-HOST COUNT 22 MIN $+
+  ELSE i REC R-HOST COUNT 22 MIN $+ [CHAR] : $C+ i REC R-PORT @ N>$ $+ THEN THEN  46 $PAD
+  p PROTO$ $+  0 row 53 $AT-FIELD ;
 : PICK-REC ( -- i key )
   BLACK FILL-SCREEN  S" Terminal" TITLE-BAR
   S" Enter connects, N new, E edits, D deletes, Esc" KEY-BAR
@@ -101,15 +122,23 @@ CREATE CFG-LN 200 ALLOT
 7 CONSTANT #FIELDS
 0 VALUE FLD   0 VALUE EREC
 CREATE FIELD-NAMES ," Name" ," Computer" ," Port" ," Protocol" ," Emulation" ," Letters" ," User name"
+: EP ( -- proto )  EREC R-PROTO @ ;   \ the protocol of the connection in the form
+: FIELD-NAME$ ( i -- c-addr u )   \ the computer and port fields' names follow the protocol
+  EREC R-PROTO @ {: i p :}
+  i 1 = p P-SERIAL = AND IF S" Pins" EXIT THEN
+  i 1 = p BT-PROTO? AND IF S" Device" EXIT THEN
+  i 2 = p P-SERIAL = AND IF S" Baud" EXIT THEN
+  FIELD-NAMES i NTH$ ;
 : FIELD-ROW ( i -- row )  2* 3 + ;
 : FIELD$ ( i -- c-addr u )   \ a field's value, as text
   EREC {: i r :}
   i CASE
     0 OF r R-NAME COUNT ENDOF
     1 OF r R-HOST COUNT ENDOF
-    2 OF r R-PORT @ N>$ ENDOF
+    2 OF r R-PROTO @ BT-PROTO? IF S" -" ELSE r R-PORT @ N>$ THEN ENDOF
     3 OF r R-PROTO @ CASE P-SSH OF S" SSH (encrypted)" ENDOF P-RAW OF S" raw TCP" ENDOF
-           S" telnet" ROT ENDCASE ENDOF
+           P-SERIAL OF S" serial port (UART)" ENDOF P-SPP OF S" Bluetooth serial (SPP)" ENDOF
+           P-BLE OF S" Bluetooth LE serial" ENDOF S" telnet" ROT ENDCASE ENDOF
     4 OF r R-EMU @ CASE 2 OF S" VT52" ENDOF 3 OF S" dumb terminal" ENDOF S" VT100 (xterm)" ROT ENDCASE ENDOF
     5 OF r R-FONT @ CASE 0 OF S" small: 64 x 40" ENDOF 2 OF S" large: 40 x 20" ENDOF
            S" standard: 53 x 26" ROT ENDCASE ENDOF
@@ -117,24 +146,31 @@ CREATE FIELD-NAMES ," Name" ," Computer" ," Port" ," Protocol" ," Emulation" ," 
   ENDCASE ;
 : DRAW-FIELD ( i -- )
   {: i :}  i FLD = HILITE
-  $CLEAR BL $C+ FIELD-NAMES i NTH$ $+  0 i FIELD-ROW 14 $AT-FIELD
+  $CLEAR BL $C+ i FIELD-NAME$ $+  0 i FIELD-ROW 14 $AT-FIELD
   14 i FIELD-ROW i FIELD$ 39 AT-FIELD  BLACK TEXT-BG ! ;
 : FIELD-HINT ( -- )
   20 21 CLEAR-ROWS  BLACK TEXT-BG ! GRAY COLOR
   FLD CASE
     0 OF S" A name for the list (the computer's, if empty)" ENDOF
-    1 OF S" Its name or address, such as 10.0.0.5" ENDOF
-    2 OF S" 23 for telnet, 22 for SSH" ENDOF
-    3 OF S" SSH keeps it private; telnet and raw do not" ENDOF
+    1 OF EP P-SERIAL = IF S" TX and RX pins, such as 4 5; one pin for CI-V" ELSE
+         EP BT-PROTO? IF S" Its address: F3 finds devices nearby" ELSE
+         S" Its name or address, such as 10.0.0.5" THEN THEN ENDOF
+    2 OF EP P-SERIAL = IF S" 9600, 19200, 115200 ..." ELSE
+         EP BT-PROTO? IF S" Not needed for Bluetooth" ELSE S" 23 for telnet, 22 for SSH" THEN THEN ENDOF
+    3 OF EP NET-PROTO? IF S" SSH keeps it private; telnet and raw do not" ELSE
+         S" Serial pins, or Bluetooth Classic or LE" THEN ENDOF
     4 OF S" VT100 suits nearly every computer" ENDOF
     5 OF S" Smaller letters show more of the other screen" ENDOF
     6 OF S" For SSH; the password is asked for each time" ENDOF
     S" " ROT
   ENDCASE  1 20 2SWAP AT-TEXT ;
+: FORM-KEYS ( -- )
+  EP BT-PROTO? IF S" Up/Down, Enter, Left/Right, F3 finds, F2 keeps" ELSE
+  S" Up/Down, Enter types, Left/Right, F2 keeps, Esc" THEN KEY-BAR ;
 : DRAW-FORM ( -- )
   BLACK FILL-SCREEN  S" Terminal: a connection" TITLE-BAR
   #FIELDS 0 DO I DRAW-FIELD LOOP  FIELD-HINT
-  S" Up/Down, Enter types, Left/Right, F2 keeps, Esc" KEY-BAR ;
+  FORM-KEYS ;
 : MOVE-FIELD ( i -- )  FLD SWAP TO FLD  DRAW-FIELD FLD DRAW-FIELD FIELD-HINT ;
 : TEXT-FIELD? ( -- flag )  FLD 3 < FLD 6 = OR ;
 : STORE-FIELD ( c-addr u -- )
@@ -142,7 +178,8 @@ CREATE FIELD-NAMES ," Name" ," Computer" ," Port" ," Protocol" ," Emulation" ," 
   FLD CASE
     0 OF r R-NAME /NAME PLACE-MAX ENDOF
     1 OF r R-HOST /HOST PLACE-MAX ENDOF
-    2 OF >N DUP 1 65536 WITHIN IF r R-PORT ! ELSE DROP THEN ENDOF
+    2 OF >N  r R-PROTO @ P-SERIAL = IF 50 4000001 ELSE 1 65536 THEN 2>R
+         DUP 2R> WITHIN r R-PROTO @ BT-PROTO? 0= AND IF r R-PORT ! ELSE DROP THEN ENDOF
     6 OF r R-USER /USER PLACE-MAX ENDOF
     >R 2DROP R>
   ENDCASE ;
@@ -152,13 +189,39 @@ CREATE FIELD-NAMES ," Name" ," Computer" ," Port" ," Protocol" ," Emulation" ," 
   FLD FIELD$ 14 FLD FIELD-ROW 39 EDIT-LINE IF STORE-FIELD ELSE 2DROP THEN
   0 TO LINE-MAX  BLACK TEXT-BG !  FLD DRAW-FIELD ;
 : CHOOSE ( dir -- )   \ Left or Right on a field of choices
-  EREC {: d r :}
+  EREC {: d r | was :}
   FLD CASE
-    3 OF r R-PROTO @ d + 3 + 3 MOD  DUP r R-PROTO !
-         CASE P-TELNET OF 23 ENDOF P-SSH OF 22 ENDOF r R-PORT @ SWAP ENDCASE r R-PORT ! ENDOF
+    3 OF r R-PROTO @ TO was  was d + #PROTOS + #PROTOS MOD  DUP r R-PROTO !
+         \ a new kind of link takes its usual port; telnet and raw keep each other's
+         DUP NET-PROTO? was NET-PROTO? AND OVER P-SSH <> AND was P-SSH <> AND
+         IF DROP ELSE DEFAULT-PORT r R-PORT ! THEN ENDOF
     4 OF r R-EMU @ 1- d + 3 + 3 MOD 1+ r R-EMU ! ENDOF
     5 OF r R-FONT @ d + 0 MAX 2 MIN r R-FONT ! ENDOF
-  ENDCASE  FLD DRAW-FIELD  2 DRAW-FIELD ;
+  ENDCASE  FLD DRAW-FIELD  1 DRAW-FIELD  2 DRAW-FIELD  FIELD-HINT  FORM-KEYS ;
+
+\ F3 on a Bluetooth connection: look for devices nearby, and take one
+[DEFINED] BT-SCAN [IF]
+: FOUND-THING ( i row -- )   \ a line of the devices found, for LIST-PICK
+  {: i row :}
+  $CLEAR BL $C+ i BT-FOUND-NAME DUP 0= IF 2DROP S" (no name)" THEN 24 MIN $+ 26 $PAD
+  i BT-FOUND $+  i BT-FOUND-LE? IF S"  LE" ELSE S"  Classic" THEN $+  0 row 53 $AT-FIELD ;
+: FIND-DEVICE ( -- )
+  S" Looking for Bluetooth devices nearby..." NOTE-BAR
+  BT? 0= IF ['] BT-ON CATCH IF S" Bluetooth did not start -- any key" TELL-NOTE EXIT THEN THEN
+  8000 ['] BT-SCAN CATCH IF DROP S" The search failed -- any key" TELL-NOTE EXIT THEN
+  ?DUP 0= IF S" Nothing answered: is the device ready to pair? -- any key" TELL-NOTE EXIT THEN
+  BLACK FILL-SCREEN  S" Terminal: a Bluetooth device" TITLE-BAR  S" Enter takes it, Esc" KEY-BAR
+  1 TO LIST-ROW  23 TO LIST-ROWS  0 TO LIST-TOP
+  0 ['] FOUND-THING LIST-PICK ( i key )
+  K-ENTER = IF
+    DUP BT-FOUND EREC R-HOST /HOST PLACE-MAX
+    EREC R-NAME C@ 0= IF DUP BT-FOUND-NAME EREC R-NAME /NAME PLACE-MAX THEN
+    BT-FOUND-LE? IF P-BLE ELSE P-SPP THEN EREC R-PROTO !
+  ELSE DROP THEN ;
+[ELSE]
+: FIND-DEVICE ( -- )  S" Bluetooth needs a Pico 2 W -- any key" TELL-NOTE ;
+[THEN]
+
 : EDIT-REC ( rec -- flag )   \ true: keep it
   TO EREC  0 TO FLD  DRAW-FORM
   BEGIN GETKEY
@@ -168,8 +231,9 @@ CREATE FIELD-NAMES ," Name" ," Computer" ," Port" ," Protocol" ," Emulation" ," 
       K-LEFT OF -1 CHOOSE ENDOF
       K-RIGHT OF 1 CHOOSE ENDOF
       K-ENTER OF TEXT-FIELD? IF TYPE-FIELD ELSE 1 CHOOSE THEN ENDOF
+      K-F3 OF EP BT-PROTO? IF FIND-DEVICE DRAW-FORM THEN ENDOF
       K-F2 OF
-        EREC R-HOST C@ 0= IF S" Give the computer's name or address -- any key" TELL-NOTE DRAW-FORM
+        EREC R-HOST C@ 0= IF S" Fill in the computer, the pins or the device -- any key" TELL-NOTE DRAW-FORM
         ELSE EREC R-NAME C@ 0= IF EREC R-HOST COUNT EREC R-NAME /NAME PLACE-MAX THEN  TRUE EXIT THEN ENDOF
       K-ESC OF FALSE EXIT ENDOF
     ENDCASE
@@ -237,8 +301,12 @@ CREATE CMD3 3 ALLOT
   3 TO TST  T-IAC = IF 255 SB-C THEN ;
 
 \ what comes in, and the keys that go out
+: AVAILABLE ( -- n )   \ bytes waiting, or -1 once the other end has closed
+  PROTO P-SERIAL = IF CONN UART-AVAILABLE EXIT THEN
+  [DEFINED] BT-AVAILABLE [IF] PROTO BT-PROTO? IF CONN BT-AVAILABLE EXIT THEN [THEN]
+  CONN SOCKET-AVAILABLE ;
 : PUMP ( -- flag )   \ show what has come; true if anything did
-  CONN SOCKET-AVAILABLE DUP 0< IF DROP TRUE TO ENDED FALSE EXIT THEN
+  AVAILABLE DUP 0< IF DROP TRUE TO ENDED FALSE EXIT THEN
   ?DUP 0= IF FALSE EXIT THEN
   512 MIN IN-BUF SWAP CONN READ-FILE  OVER 0= OR IF DROP TRUE TO ENDED FALSE EXIT THEN
   0 TO #OUT
@@ -256,7 +324,7 @@ CREATE KBUF 40 ALLOT   0 VALUE #K
 : SEND-KEY ( key -- )
   TERMINAL-KEY {: a u :}  0 TO #K
   u 0 ?DO a I + C@
-    DUP 13 = IF K-C  PROTO P-TELNET = IF 0 K-C THEN  PROTO P-RAW = IF 10 K-C THEN
+    DUP 13 = IF K-C  PROTO P-TELNET = IF 0 K-C THEN  PROTO P-RAW = IF 10 K-C THEN   \ serial and Bluetooth: CR
     ELSE DUP 255 = PROTO P-TELNET = AND IF DUP K-C THEN K-C THEN
   LOOP
   KBUF #K SEND  LOCAL-ECHO? IF a u ECHO-LOCAL THEN ;
@@ -355,22 +423,61 @@ CREATE WHO 33 ALLOT
 : SSH-START ( -- ior )  -21 ;
 [THEN]
 
+\ a serial port on the PicoCalc's pins: "4 5", "GP4 GP5", or one pin for one-wire
+CREATE PINS$ 66 ALLOT
+: NEXT-NUM ( c-addr u -- c-addr' u' n true | c-addr' u' false )
+  BEGIN DUP IF OVER C@ BL = ELSE FALSE THEN WHILE 1 /STRING REPEAT
+  DUP 0= IF FALSE EXIT THEN  0 0 2SWAP >NUMBER 2SWAP D>S TRUE ;
+: PINS ( -- tx rx true | false )
+  {: | tx :}
+  CREC R-HOST COUNT 64 MIN  DUP >R  PINS$ SWAP MOVE  PINS$ R>
+  2DUP BOUNDS ?DO I C@ [CHAR] 0 [CHAR] : WITHIN 0= IF BL I C! THEN LOOP
+  NEXT-NUM 0= IF 2DROP FALSE EXIT THEN  TO tx
+  NEXT-NUM IF NIP NIP tx SWAP ELSE 2DROP tx tx THEN TRUE ;
+: SERIAL-START ( -- ior )
+  PINS 0= IF -11 EXIT THEN
+  CREC R-PORT @ -ROT UART-OPEN ?DUP IF NIP EXIT THEN TO CONN  0 ;
+
+\ Bluetooth: a Classic serial port, or an LE one (the Nordic UART service
+\ or an HM-10), on the Pico 2 W
+0 VALUE LECONN
+[DEFINED] BT-ON [IF]
+: BT-READY ( -- ior )  BT? IF 0 EXIT THEN  S" Starting Bluetooth..." NOTE-BAR  ['] BT-ON CATCH ;
+: SPP-START ( -- ior )
+  BT-READY ?DUP IF EXIT THEN
+  CREC R-HOST COUNT BT-SPP-CONNECT ?DUP IF NIP EXIT THEN TO CONN  0 ;
+: BLE-START ( -- ior )
+  BT-READY ?DUP IF EXIT THEN
+  CREC R-HOST COUNT BT-LE-OPEN ?DUP IF NIP EXIT THEN TO LECONN
+  LECONN BT-BLE-SERIAL ?DUP IF NIP  LECONN BT-LE-CLOSE  0 TO LECONN EXIT THEN TO CONN  0 ;
+: BLE-END ( -- )  LECONN IF LECONN BT-LE-CLOSE  0 TO LECONN THEN ;
+[ELSE]
+: SPP-START ( -- ior )  -21 ;
+: BLE-START ( -- ior )  -21 ;
+: BLE-END ( -- ) ;
+[THEN]
+
 : CONNECT ( -- ior )
-  PROTO P-SSH = IF SSH-START EXIT THEN
-  TCP-FAKE? 0= IF NET-READY? 0= IF -322 EXIT THEN THEN
-  CREC R-HOST COUNT CREC R-PORT @ TCP-CONNECT ?DUP IF NIP EXIT THEN TO CONN  0 ;
+  PROTO CASE
+    P-SSH OF SSH-START ENDOF
+    P-SERIAL OF SERIAL-START ENDOF
+    P-SPP OF SPP-START ENDOF
+    P-BLE OF BLE-START ENDOF
+    TCP-FAKE? 0= IF NET-READY? 0= IF DROP -322 EXIT THEN THEN
+    CREC R-HOST COUNT CREC R-PORT @ TCP-CONNECT ?DUP IF NIP NIP EXIT THEN TO CONN  0 SWAP
+  ENDCASE ;
 : PROBLEM$ ( ior -- c-addr u )
   CASE
-    -21 OF S" SSH needs a Pico 2 W" ENDOF
+    -21 OF PROTO BT-PROTO? IF S" Bluetooth needs a Pico 2 W" ELSE S" SSH needs a Pico 2 W" THEN ENDOF
     -340 OF S" No SSH method both ends know" ENDOF
     -341 OF S" The user name or password was refused" ENDOF
     -342 OF S" The computer's key did not check out" ENDOF
     -343 OF S" The SSH conversation went wrong" ENDOF
-    DUP WEB-ERROR$ ROT
+    PROTO NET-PROTO? IF DUP WEB-ERROR$ ELSE DUP ERROR$ THEN ROT
   ENDCASE ;
 : SESSION ( i -- )
   REC TO CREC  FALSE TO ENDED  0 TO TST  HIS 64 ERASE  MINE 64 ERASE
-  $CLEAR S" Connecting to " $+ CREC R-HOST COUNT $+ S" ..." $+ $@ NOTE-BAR
+  $CLEAR S" Connecting to " $+ PROTO P-SERIAL = IF S" pins " $+ THEN CREC R-HOST COUNT $+ S" ..." $+ $@ NOTE-BAR
   CONNECT ?DUP IF DUP -1 = IF DROP ELSE PROBLEM$ <$ $+ S"  -- any key" $+ $> TELL-NOTE THEN EXIT THEN
   CREC R-FONT @ FONT  STATUS-OFF  CURSOR-ON  CREC R-EMU @ TERMINAL-MODE  TRUE RAW-KEYS
   PROTO P-TELNET = IF T-DO O-SGA TELL  TRUE O-SGA HIS OPT! THEN
@@ -379,7 +486,7 @@ CREATE WHO 33 ALLOT
     DUP -28 = IF DROP TERM-MENU ELSE DROP TRUE THEN
   UNTIL
   ENDED IF S" The connection has closed -- any key" BAR  GETKEY DROP THEN
-  CONN CLOSE-FILE DROP  0 TO CONN
+  CONN CLOSE-FILE DROP  0 TO CONN  BLE-END
   FALSE RAW-KEYS  0 TERMINAL-MODE  CURSOR-OFF  1 FONT ;
 
 \ ---------------------------------------------------------------- the program

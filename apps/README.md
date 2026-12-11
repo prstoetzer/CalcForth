@@ -22,7 +22,7 @@ one; Esc goes back a step.
 
 | Tile | What is in it |
 |---|---|
-| Satellites | [SatTrack](sattrack/README.md): where amateur satellites are, their passes, Doppler-corrected frequencies, the sky and a map |
+| SatTrack | [SatTrack](sattrack/README.md): where amateur satellites are, their passes, Doppler-corrected frequencies, the sky and a map |
 | Radio | [radio programs](radio/README.md): a logbook (ADIF, POTA and SOTA, dupes), callsigns with QRZ.com lookups, the band plan, MUF, space weather and moonbounce, a DX cluster, POTA and SOTA spots, PSKReporter and APRS, and tools for antennas, feed lines, matching, power, paths and RF exposure |
 | Tools | [calculators and tools](tools/README.md): scientific and programmer's calculators, graphs, an equation solver, statistics, units, dates, ASCII and Unicode tables, and electronics: resistors, SMD codes, reactance, coils, LC filters, the 555 and a Smith chart |
 | Internet | [programs for a Pico 2 W](net/README.md): the weather, news feeds, stock prices, Wikipedia, a web browser for text, Gopher, and a terminal for other computers over telnet and SSH |
@@ -60,7 +60,7 @@ even on a Pico, though loading takes a moment.
 
 | | Pico | Pico 2 | Pico 2 W |
 |---|---|---|---|
-| Dictionary | 112 KB, 95 KB free at start | 256 KB | 192 KB |
+| Dictionary | 112 KB, 93 KB free at start | 256 KB | 192 KB |
 | SatTrack and its libraries | 82 KB, without the deep-space part | 103 KB | 103 KB |
 | The tools' menu, then the largest tool | 34 KB, then 36 KB | the same | the same |
 | The radio menu, then the logbook | 45 KB, then 35 KB, without QRZ.com | 45 KB, then 60 KB | the same as the Pico 2 |

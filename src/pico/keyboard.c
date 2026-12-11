@@ -468,6 +468,26 @@ static int sb_blocking(uint8_t reg, bool has_val, uint8_t val) {
 int sb_read_reg(uint8_t reg) { return sb_blocking(reg, false, 0); }
 int sb_write_reg(uint8_t reg, uint8_t v) { return sb_blocking(reg | WRITE, true, v); }
 
+/* KBD-REG@ and KBD-REG!: one request and its two-byte answer as it comes,
+ * whatever the register (some answer [reg, value], the key count comes in
+ * the first byte, a register the BIOS does not have answers [0, 0]). */
+int sb_raw(uint8_t reg, bool has_val, uint8_t val, uint8_t out[2]) {
+    int res = -1;
+    for (int tries = 0; tries < 3 && res < 0; tries++) {
+        sb_drain();
+        sb_exchange(has_val ? (uint8_t)(reg | WRITE) : reg, has_val, val, 3);
+        while ((res = sb_step(out)) == 0) tight_loop_contents();
+        t_last_poll = time_us_32();
+    }
+    if (res < 0) {
+        if (++fails > 5) present = false;
+        return -1;
+    }
+    fails = 0;
+    present = true;
+    return 0;
+}
+
 void kbd_init(void) {
     sb_pins();
     busy_wait_us_32(50);

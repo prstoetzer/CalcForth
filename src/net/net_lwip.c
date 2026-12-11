@@ -27,6 +27,9 @@
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/platform_time.h"
 #include "net.h"
+#if CALCFORTH_BT
+#include "bt.h"
+#endif
 
 #define NSOCKS 12
 #define BACKLOG 4
@@ -835,6 +838,15 @@ void net_set_hostname(const char *name) {
 const char *net_hostname(void) { return hostname; }
 const char *net_wifi_ssid(void) { return join_ssid; }
 
+/* the radio chip on, for Bluetooth, without joining a network */
+int net_radio_on(void) {
+    if (!wifi_hw_present()) return ERR_NO_WIFI;
+    if (wifi_hw_ready()) return 0;
+    int r = wifi_hw_init(country);
+    if (!r) wifi_hw_set_hostname(hostname);
+    return r;
+}
+
 int net_wifi_on(void) {
     if (!wifi_hw_present()) return ERR_NO_WIFI;
     if (!wifi_hw_ready()) {
@@ -991,6 +1003,9 @@ void net_poll(void) {
         ntp_tick();
     }
     telnet_poll();
+#if CALCFORTH_BT
+    bt_service();
+#endif
     in_poll = false;
 }
 

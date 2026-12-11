@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include <stdio.h>
+#include <string.h>
 #include "forth.h"
 #include "hal.h"
 #include "console.h"
@@ -666,10 +667,25 @@ static void w_bye(void) {
 
 static void w_throw(void) {
     cell c = pop();
-    if (c) {
-        if (c != ERR_ABORTQ) vm.abort_msg = NULL;
-        forth_throw(c);
+    if (c) forth_throw(c); /* with the message a word returned this ior with, if any */
+}
+
+/* ERROR$ ( n -- c-addr u ): what an error code means, with what the word
+ * that returned it said, as THROW would show it */
+static void w_error_str(void) {
+    static char buf[200];
+    cell c = pop();
+    const char *m = throw_message(c);
+    if (m)
+        snprintf(buf, sizeof buf, "%s", m);
+    else
+        snprintf(buf, sizeof buf, "error %ld", (long)c);
+    if (vm.abort_msg && vm.abort_code == c && c) {
+        size_t k = strlen(buf);
+        snprintf(buf + k, sizeof buf - k, ": %.*s", (int)vm.abort_len, vm.abort_msg);
     }
+    push((cell)buf);
+    push((cell)strlen(buf));
 }
 
 static void w_catch(void) {
@@ -694,8 +710,7 @@ static void w_catch(void) {
         vm.fp = f.fp;
         vm.lp = f.lp;
         unwind_input(f.isp);
-        push(vm.throw_code);
-        if (vm.throw_code != ERR_ABORTQ) vm.abort_msg = NULL; /* caught: not for a later error */
+        push(vm.throw_code); /* its message stays for ERROR$, or for THROW again */
     }
 }
 
@@ -888,6 +903,7 @@ const cword_t core_words[] = {
     {"QUIT", w_quit, 0},
     {"BYE", w_bye, 0},
     {"THROW", w_throw, 0},
+    {"ERROR$", w_error_str, 0},
     {"CATCH", w_catch, 0},
     {"ENVIRONMENT?", w_environment_q, 0},
     {"NOOP", w_noop, 0},

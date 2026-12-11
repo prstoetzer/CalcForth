@@ -108,8 +108,32 @@ static void __isr dma_irq(void) {
     }
 }
 
+/* Bluetooth headphones (bt.c): while they play, the engine renders for
+ * them, so the PWM output stays off and starting or stopping the engine
+ * only notes it. */
+static volatile bool bt_out;
+static uint32_t bt_rate;
+
+bool audio_bt_active(void) { return bt_out && engine_on; }
+
+bool audio_bt_route(bool on, uint32_t rate) {
+    extern void snd_output_rate(uint32_t rate);
+    bool was = engine_on;
+    if (was) hal_sound_stop();
+    bt_out = on;
+    bt_rate = rate;
+    uint32_t r = 44100;
+    if (was && hal_sound_start(&r)) snd_output_rate(r);
+    return true;
+}
+
 bool hal_sound_start(uint32_t *rate) {
     if (engine_on) return true;
+    if (bt_out) {
+        *rate = bt_rate;
+        engine_on = true;
+        return true;
+    }
     int a = dma_claim_unused_channel(false), b = dma_claim_unused_channel(false);
     if (a < 0 || b < 0) {
         if (a >= 0) dma_channel_unclaim((uint)a);
@@ -157,6 +181,10 @@ bool hal_sound_start(uint32_t *rate) {
 
 void hal_sound_stop(void) {
     if (!engine_on) return;
+    if (bt_out) {
+        engine_on = false;
+        return;
+    }
     stopping = true;
     uint64_t until = time_us_64() + 100000;
     while (ramp > 0 && time_us_64() < until) tight_loop_contents();

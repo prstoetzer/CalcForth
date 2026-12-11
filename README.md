@@ -4,9 +4,10 @@ A full Forth-2012 system for the [ClockworkPi PicoCalc](https://www.clockworkpi.
 for the Raspberry Pi Pico (RP2040), Pico 2 (RP2350) and Pico 2 W core boards.
 It boots straight to an interactive Forth prompt on the PicoCalc's 320x320 screen
 and keyboard, with an SD-card file system, a full-screen editor, graphics and
-pictures, sound and music, video, the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi
-and the internet. A suite of programs comes with it, from a satellite tracker
-to a music player, an e-book reader and an SSH terminal.
+pictures, sound and music, video, the 8 MB PSRAM, serial ports, I2C, SPI and
+PIO on the free pins and, on the Pico 2 W, Wi-Fi, the internet and Bluetooth.
+A suite of programs comes with it, from a satellite tracker to a music
+player, an e-book reader and a terminal for SSH, serial ports and Bluetooth.
 
 ![CalcForth screens](docs/img/gallery.png)
 
@@ -45,7 +46,15 @@ to a music player, an e-book reader and an SSH terminal.
 - **Video**: AVI files with Motion-JPEG pictures and PCM sound, kept in step
   with the sound.
 - **Hardware**: battery level and charging state, screen and keyboard backlights,
-  power off, raw key state, GPIO, ADC, 8 MB PSRAM, CPU temperature.
+  power off, raw key state, GPIO, ADC, 8 MB PSRAM, CPU temperature, and the
+  keyboard controller's and the screen controller's own registers.
+- **Pins and buses**: serial ports as files on any free pins (UART0, UART1, or
+  made with PIO; one-wire for Icom's CI-V), I2C, SPI, PWM (servos too),
+  counted edges and timed pulses, the watchdog, hardware random numbers, and
+  the chips' PIO with an assembler for pioasm's syntax (whole `.pio` files
+  from the SDK, and the RP2350's additions). `.PINS` shows every
+  pin's use, and the manual has a table of every part of the PicoCalc and the
+  words that reach it.
 - **Settings kept in flash**, as MMBasic's `OPTION`: the processor's speed (48
   to 250 MHz, with a safe fallback if a chip cannot run that fast), the screen's
   bus, font and colours, the lights, the screen turning off, the volume, the
@@ -63,6 +72,10 @@ to a music player, an e-book reader and an SSH terminal.
   from a URL), TLS with optional certificate checking, NTP, an SSH client
   (Ed25519, ECDSA and RSA host keys, AES-GCM and AES-CTR), and a telnet
   console so you can use the PicoCalc from a computer over Wi-Fi.
+- **Bluetooth** (Pico 2 W), Classic and Low Energy: serial links as files
+  (SPP, the Nordic UART service, HM-10 modules), LE devices' characteristics
+  by UUID, keyboards and gamepads, sound to headphones, and a Bluetooth
+  console. Pairings are kept.
 - **Compressed data**: `INFLATE` unpacks DEFLATE data, as in ZIP files and
   EPUB books.
 - **Self-test**: `INCLUDE selftest.fs` exercises every word that can be checked
@@ -76,7 +89,7 @@ Three firmware files are attached to each [release](../../releases/latest):
 |---|---|
 | `calcforth-pico.uf2` | Raspberry Pi Pico / Pico W (RP2040), no networking |
 | `calcforth-pico2.uf2` | Raspberry Pi Pico 2 (RP2350); also runs on a Pico 2 W, without Wi-Fi |
-| `calcforth-pico2w.uf2` | Raspberry Pi Pico 2 W (RP2350 with Wi-Fi), everything including networking |
+| `calcforth-pico2w.uf2` | Raspberry Pi Pico 2 W (RP2350 with Wi-Fi), everything including networking and Bluetooth |
 
 **With the SD-card boot loader** (the [UF2 loader](https://github.com/pelrun/uf2loader)
 that ships on recent PicoCalc SD cards): copy `calcforth-pico.uf2` to the card's
@@ -191,12 +204,13 @@ Hold any key while the PicoCalc starts to skip `autoexec.fs`.
 
 | | Pico (RP2040) | Pico 2 (RP2350) | Pico 2 W |
 |---|---|---|---|
-| Dictionary | 112 KB (95 KB free at start) | 256 KB | 192 KB |
+| Dictionary | 112 KB (93 KB free at start) | 256 KB | 192 KB |
 | `ALLOCATE` heap | 48 KB | 128 KB | 64 KB |
 | PSRAM (via `PSRAM@` `>PSRAM` ...) | 8 MB | 8 MB | 8 MB |
 | Stacks (cells) | data 512, return 512, float 64 | same | same |
 
-On the Pico 2 W about 130 KB of RAM goes to the network stack and TLS.
+On the Pico 2 W about 130 KB of RAM goes to the network stack and TLS, and
+Bluetooth keeps 12 KB more, and takes more from the same heap while it is on.
 
 `.FREE` shows what is left. `MARKER` and `FORGET` reclaim dictionary space.
 
@@ -213,12 +227,19 @@ Pico 2 W, with exercises and answers. Every example in it was run through
 CalcForth, and the output it shows is the output CalcForth gave. `make book`
 builds it as a PDF ([docs/book/pdf](docs/book/pdf/README.md)).
 
+The book, the manual, the apps' guides and this README also come as EPUB
+books, to read on the PicoCalc itself with the Books app (Media on the home
+screen) or on any e-book reader. The release's `calcforth-apps.zip` has them
+in its `books` folder: copy that folder to the top of the SD card, where the
+Books app looks first. `make epub` makes them in `build/epub` (it needs
+Python's `markdown` and `beautifulsoup4`).
+
 ## Building from source
 
 You need the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.x
 with its submodules (`git submodule update --init` in the SDK: `tinyusb`, and
-for the Pico 2 W `cyw43-driver`, `lwip` and `mbedtls`), CMake and an
-`arm-none-eabi` GCC.
+for the Pico 2 W `cyw43-driver`, `lwip`, `mbedtls` and `btstack`), CMake, an
+`arm-none-eabi` GCC and Python 3 (BTstack's GATT compiler runs at build time).
 
 ```sh
 export PICO_SDK_PATH=/path/to/pico-sdk
@@ -240,8 +261,9 @@ make host                           # build/host/calcforth
 build/host/calcforth                # interactive, with line editing
 build/host/calcforth -s shot.png prog.fs   # run a file, save the screen at exit
 make test                           # Forth-2012 test suite, 32- and 64-bit cells,
-                                    # the apps library checks (tests/apps) and
+                                    # the apps library checks (tests/apps),
                                     # typing ahead into a busy console (tests/paste.py)
+                                    # and the terminal on a serial port
 ```
 
 It plays no sound, though the sound engine runs at the PicoCalc's pace, and
@@ -302,6 +324,20 @@ releases accordingly:
   and `OPTION` and the processor's speed (with its fallback when a speed
   fails) work; writing the options on an RP2350, through its boot ROM, has
   not been run. None of this has been heard or seen on a PicoCalc yet.
+- 1.2.6's pins and buses: the RP2040 firmware's UARTs (UART1 and PIO ones,
+  two-wire and one-wire), I2C (I2C0 and driven by the processor), SPI in
+  every mode, PWM, edge counting and `PULSE-IN`, and PIO programs (an
+  echo, a square wave timed to the microsecond, IRQ flags) pass in the
+  emulator, with its PIO made to keep real time (it ran every instruction in
+  one step, ignoring delays and clock dividers, which no serial port
+  survives) and to join and flush FIFOs as the chip does. The PIO assembler
+  matches pioasm's output, instructions and settings, for the SDK's own
+  `.pio` files and others; the RP2350's PIO additions assemble but have not
+  run, the emulator being an RP2040. The Terminal's serial connection
+  passes on the host against a pty.
+- 1.2.6's Bluetooth is built from BTstack's own examples for each part, and
+  compiles into the Pico 2 W firmware, but nothing here can emulate the
+  radio: it has not been run at all. Reports are very welcome.
 
 ## Licence
 
@@ -311,6 +347,9 @@ derived from [Spleen](https://github.com/fcambus/spleen) by Frederic Cambus
 the build takes it from the copy inside the Pico SDK's TinyUSB library. The
 Pico 2 W firmware also contains lwIP (BSD licence), Mbed TLS (Apache 2.0), and
 the CYW43 driver and Wi-Fi chip firmware from the Pico SDK, which Raspberry Pi
-licenses for use with its own microcontrollers only. MP3 files are decoded with
+licenses for use with its own microcontrollers only, and
+[BTstack](https://github.com/bluekitchen/btstack) by BlueKitchen, which the
+Pico SDK includes under Raspberry Pi's licence for use with its wireless
+boards (the SDK's `src/rp2_common/pico_btstack/LICENSE.RP`). MP3 files are decoded with
 [minimp3](https://github.com/lieff/minimp3) by lieff (public domain, CC0),
 and the SSH client's Ed25519 arithmetic follows TweetNaCl (public domain).

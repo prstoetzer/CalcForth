@@ -91,9 +91,11 @@ static void host_sound_tick(void) {
 void hal_poll(void) {
     extern void music_service(void);
     extern void host_poll_hook(void);
+    extern void host_hw_poll(void);
     music_service();
     host_sound_tick();
     host_poll_hook();
+    host_hw_poll();
 #ifdef CALCFORTH_NET
     extern void net_poll(void);
     net_poll();
@@ -498,7 +500,12 @@ void hal_gpio_mode(int pin, int mode) {
     (void)mode;
 }
 void hal_gpio_put(int pin, int v) {
-    if (pin >= 0 && pin < 32) gpio_state[pin] = v;
+    extern void host_gpio_changed(int pin, int v);
+    v = v != 0;
+    if (pin >= 0 && pin < 32 && gpio_state[pin] != v) {
+        gpio_state[pin] = v;
+        host_gpio_changed(pin, v);
+    }
 }
 int hal_gpio_get(int pin) { return (pin >= 0 && pin < 32) ? gpio_state[pin] : 0; }
 int hal_adc_read(int ch) { return ch * 100; }
@@ -507,9 +514,10 @@ void hal_led(int on) { (void)on; }
 static uint8_t *psram;
 /* CALCFORTH_NO_PSRAM=1 in the environment runs the host as a board without PSRAM */
 uint32_t hal_psram_size(void) {
+    extern bool host_psram_off(void);
     static int none = -1;
     if (none < 0) none = getenv("CALCFORTH_NO_PSRAM") != NULL;
-    return none ? 0 : 8u << 20;
+    return none || host_psram_off() ? 0 : 8u << 20;
 }
 void hal_psram_describe(char *buf, size_t n) {
     if (hal_psram_size())

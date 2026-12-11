@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "forth.h"
 #include "hal.h"
+#include "hw.h"
 #include "clock.h"
 #include "console.h"
 #include "lcd.h"
@@ -269,17 +270,33 @@ static void w_inkey(void) {
     push(io_key_get() & 0xFF);
 }
 
-/* ---------------- GPIO ---------------- */
-static void w_pin_input(void) { hal_gpio_mode((int)pop(), 0); }
-static void w_pin_output(void) { hal_gpio_mode((int)pop(), 1); }
-static void w_pin_pullup(void) { hal_gpio_mode((int)pop(), 2); }
-static void w_pin_pulldown(void) { hal_gpio_mode((int)pop(), 3); }
+/* ---------------- GPIO ----------------
+ * Setting a pin up or driving it would take it from the screen, the SD card
+ * or whatever else has it, so those words refuse pins in use (hw_pin_check
+ * says why); reading a pin is always allowed. */
+static void pin_mode(int mode) {
+    cell pin = pop();
+    hw_pin_check(pin);
+    hal_gpio_mode((int)pin, mode);
+}
+static void w_pin_input(void) { pin_mode(0); }
+static void w_pin_output(void) { pin_mode(1); }
+static void w_pin_pullup(void) { pin_mode(2); }
+static void w_pin_pulldown(void) { pin_mode(3); }
 static void w_pin_store(void) {
     cell pin = pop();
-    hal_gpio_put((int)pin, pop() != 0);
+    cell v = pop();
+    hw_pin_check(pin);
+    hal_gpio_put((int)pin, v != 0);
 }
 static void w_pin_fetch(void) { push(FLAG(hal_gpio_get((int)pop()))); }
-static void w_adc_fetch(void) { push(hal_adc_read((int)pop())); }
+/* channels 0 and 1 are GP26 and GP27, the speakers: reading them would
+ * stop the sound, so they need the pin to be free; 3 (GP29) measures VSYS */
+static void w_adc_fetch(void) {
+    cell ch = pop();
+    if (ch >= 0 && ch <= 2) hw_pin_check(26 + ch);
+    push(hal_adc_read((int)ch));
+}
 static void w_led(void) { hal_led(pop() != 0); }
 
 /* ---------------- PSRAM ---------------- */

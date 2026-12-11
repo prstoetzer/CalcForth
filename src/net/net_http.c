@@ -330,8 +330,7 @@ int http_url_include(const char *url, cell *fid) {
         *fid = 0;
         static char msg[24];
         snprintf(msg, sizeof msg, "HTTP status %d", status);
-        vm.abort_msg = msg;
-        vm.abort_len = (cell)strlen(msg);
+        forth_ior_msg(ERR_HTTP, msg);
         return ERR_HTTP;
     }
     return 0;

@@ -10,7 +10,7 @@ DECIMAL
 
 \ The tiles: a program's file (here a menu of programs), a title and what is in it
 CREATE HOME-MENU
-  ," sattrack/sattrack" ," Satellites"
+  ," sattrack/sattrack" ," SatTrack"
   ," SatTrack: when amateur satellites pass, where they are in the sky and on a map, and their Doppler-corrected frequencies."
   ," radio/radio" ," Radio"
   ," A logbook, callsign lookups, the band plan, the MUF, space weather, Moonbounce, spots, APRS, Morse code and station tools."

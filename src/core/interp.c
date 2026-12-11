@@ -409,15 +409,22 @@ void include_file(cell fid, const char *name) {
 /* Exceptions                                                          */
 /* ------------------------------------------------------------------ */
 void forth_throw(cell code) {
+    /* a message goes only with the code it was given for (ABORT" keeps its own) */
+    if (code != ERR_ABORTQ && vm.abort_code != code) vm.abort_msg = NULL;
     vm.throw_code = code;
     if (vm.catch_top) longjmp(vm.catch_top->jb, 1);
     /* no handler at all: fatal */
     hal_fatal("uncaught exception");
 }
 
-void forth_throw_msg(cell code, const char *msg) {
+void forth_ior_msg(cell ior, const char *msg) {
     vm.abort_msg = msg;
-    vm.abort_len = (cell)strlen(msg);
+    vm.abort_len = msg ? (cell)strlen(msg) : 0;
+    vm.abort_code = ior;
+}
+
+void forth_throw_msg(cell code, const char *msg) {
+    forth_ior_msg(code, msg);
     forth_throw(code);
 }
 
@@ -504,6 +511,15 @@ const char *throw_message(cell code) {
     case -341: return "SSH login refused";
     case -342: return "SSH host key does not check out";
     case -343: return "SSH protocol error";
+    case -350: return "no answer from the I2C device";
+    case -351: return "timed out";
+    case -352: return "in use already";
+    case -353: return "those pins cannot do that";
+    case -354: return "error in a PIO program";
+    case -360: return "Bluetooth is off";
+    case -361: return "the Bluetooth connection failed";
+    case -362: return "the device does not offer that";
+    case -363: return "the device refused (GATT error)";
     case -61: return "RESIZE";
     case -62: return "CLOSE-FILE";
     case -63: return "CREATE-FILE";

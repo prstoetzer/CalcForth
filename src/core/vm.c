@@ -105,6 +105,7 @@ static void not_created(void) { forth_throw(ERR_NOT_CREATED); }
 static void do_abortq(const char *s, cell len) {
     vm.abort_msg = s;
     vm.abort_len = len;
+    vm.abort_code = ERR_ABORTQ;
     forth_throw(ERR_ABORTQ);
 }
 static void do_typestr(const char *s, cell len) { forth_type(s, len); }

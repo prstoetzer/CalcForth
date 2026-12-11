@@ -42,6 +42,12 @@ OUT=$("$FORTH" -q -e "CREATE SCRATCH 100 ALLOT S\" $STORIES\" SCRATCH PLACE" tes
 echo "$OUT" | tail -5
 echo "$OUT" | grep -q "media checks: .* 0 failed" || { echo "media checks FAILED"; exit 1; }
 ! echo "$OUT" | grep -q "FAIL\|?"
+OUT=$("$FORTH" -q -e "CREATE SCRATCH 100 ALLOT S\" $STORIES\" SCRATCH PLACE" tests/apps/hardware.fs -e BYE < /dev/null 2>&1)
+echo "$OUT" | tail -5
+echo "$OUT" | grep -q "hardware checks: .* 0 failed" || { echo "hardware checks FAILED"; exit 1; }
+! echo "$OUT" | grep -q "FAIL\|?"
+"$FORTH" -q tests/apps/pio-v1.fs -e BYE < /dev/null 2>&1 | diff - tests/apps/pio-v1.txt || { echo "PIO version 1 listing FAILED"; exit 1; }
+echo "PIO version 1 listing: as pioasm makes it"
 OUT=$("$FORTH" -q tests/apps/options.fs -e BYE < /dev/null 2>&1)
 echo "$OUT" | tail -5
 echo "$OUT" | grep -q "options checks: .* 0 failed" || { echo "options checks FAILED"; exit 1; }
