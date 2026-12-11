@@ -1,17 +1,32 @@
 /*
- * PicoCalc audio: square-wave tones with PWM on GP26 (left) and GP27
- * (right).  Both pins are on PWM slice 5, so they share one frequency.
+ * PicoCalc audio: PWM on GP26 (left) and GP27 (right), both on PWM slice 5.
+ *
+ * Square-wave tones (TONE, SOUND, PLAY, BEEP) set the PWM's frequency.
+ * The sample engine (sound.c) runs the PWM at about 44.1 kHz instead, its
+ * top value (about 2834 at 125 MHz, 3401 at 150 MHz) giving 11 bits or
+ * more: two DMA channels, chained, take turns writing 256 frames of
+ * levels to the slice's compare register, paced by the PWM itself, and
+ * the interrupt as each finishes mixes its next 256.  The level rises from
+ * nothing when the engine starts and falls when it stops, so the speakers
+ * do not click.  The DMA is paced by one of its own timers, set to the
+ * PWM's period, so the two keep step (the compare register takes each new
+ * level at the PWM's next wrap).
  *
  * SPDX-License-Identifier: MIT
  */
 #include "pico/stdlib.h"
 #include "hardware/pwm.h"
 #include "hardware/clocks.h"
+#include "hardware/dma.h"
+#include "hardware/irq.h"
+#include "hardware/sync.h"
 #include "hal.h"
 #include "picocalc.h"
+#include "sound.h"
 
 #define PIN_L 26
 #define PIN_R 27
+#define FRAMES 256
 
 static uint slice;
 
@@ -24,8 +39,11 @@ void audio_init(void) {
     pwm_set_both_levels(slice, 0, 0);
 }
 
+static volatile bool engine_on;
+
 void hal_tone(uint32_t freq_l, uint32_t freq_r, int volume) {
     (void)freq_r;
+    if (engine_on) return;   /* the sample engine has the PWM: sound.c plays tones itself */
     if (freq_l == 0 || volume <= 0) {
         pwm_set_both_levels(slice, 0, 0);
         return;
@@ -48,3 +66,119 @@ void hal_beep(void) {
     extern void music_tone(int freq, int ms);
     music_tone(880, 60);
 }
+
+/* ---------------------------------------------------------------- the sample engine */
+
+static uint32_t bufs[2][FRAMES];
+static int chans[2] = {-1, -1};
+static int pacer = -1;               /* the DMA timer */
+static uint32_t top;                 /* the PWM's period, in clocks */
+static volatile int32_t ramp;        /* 0-65536: how far the level has risen */
+static volatile bool stopping;
+static int32_t ramp_step;
+
+static void fill(int b) {
+    int16_t pcm[2 * FRAMES];
+    snd_render(pcm, FRAMES);
+    uint32_t *out = bufs[b];
+    int32_t r = ramp;
+    for (int i = 0; i < FRAMES; i++) {
+        if (stopping) {
+            r -= ramp_step;
+            if (r < 0) r = 0;
+        } else if (r < 65536) {
+            r += ramp_step;
+            if (r > 65536) r = 65536;
+        }
+        uint32_t l = (uint32_t)(((int64_t)(pcm[2 * i] + 32768) * top * r) >> 32);
+        uint32_t rr = (uint32_t)(((int64_t)(pcm[2 * i + 1] + 32768) * top * r) >> 32);
+        out[i] = l | rr << 16;
+    }
+    ramp = r;
+}
+
+static void __isr dma_irq(void) {
+    for (int b = 0; b < 2; b++) {
+        int c = chans[b];
+        if (c >= 0 && (dma_hw->ints1 & (1u << c))) {
+            dma_hw->ints1 = 1u << c;
+            dma_channel_set_read_addr((uint)c, bufs[b], false);
+            fill(b);
+        }
+    }
+}
+
+bool hal_sound_start(uint32_t *rate) {
+    if (engine_on) return true;
+    int a = dma_claim_unused_channel(false), b = dma_claim_unused_channel(false);
+    if (a < 0 || b < 0) {
+        if (a >= 0) dma_channel_unclaim((uint)a);
+        if (b >= 0) dma_channel_unclaim((uint)b);
+        return false;
+    }
+    int t = dma_claim_unused_timer(false);
+    if (t < 0) {
+        dma_channel_unclaim((uint)a);
+        dma_channel_unclaim((uint)b);
+        return false;
+    }
+    chans[0] = a;
+    chans[1] = b;
+    pacer = t;
+    uint32_t sys = clock_get_hz(clk_sys);
+    top = (sys + 22050) / 44100;
+    dma_timer_set_fraction((uint)pacer, 1, (uint16_t)top);   /* a request every top clocks */
+    *rate = sys / top;
+    ramp = 0;
+    ramp_step = (int32_t)(65536 / (*rate / 50));   /* 20 ms to rise or fall */
+    if (ramp_step < 1) ramp_step = 1;
+    stopping = false;
+    engine_on = true;
+    pwm_set_clkdiv_int_frac(slice, 1, 0);
+    pwm_set_wrap(slice, (uint16_t)(top - 1));
+    pwm_set_both_levels(slice, 0, 0);
+    for (int i = 0; i < 2; i++) {
+        dma_channel_config cfg = dma_channel_get_default_config((uint)chans[i]);
+        channel_config_set_transfer_data_size(&cfg, DMA_SIZE_32);
+        channel_config_set_read_increment(&cfg, true);
+        channel_config_set_write_increment(&cfg, false);
+        channel_config_set_dreq(&cfg, dma_get_timer_dreq((uint)pacer));
+        channel_config_set_chain_to(&cfg, (uint)chans[1 - i]);
+        dma_channel_configure((uint)chans[i], &cfg, &pwm_hw->slice[slice].cc, bufs[i], FRAMES, false);
+        dma_channel_set_irq1_enabled((uint)chans[i], true);
+    }
+    fill(0);
+    fill(1);
+    irq_add_shared_handler(DMA_IRQ_1, dma_irq, PICO_SHARED_IRQ_HANDLER_DEFAULT_ORDER_PRIORITY);
+    irq_set_enabled(DMA_IRQ_1, true);
+    dma_channel_start((uint)chans[0]);
+    return true;
+}
+
+void hal_sound_stop(void) {
+    if (!engine_on) return;
+    stopping = true;
+    uint64_t until = time_us_64() + 100000;
+    while (ramp > 0 && time_us_64() < until) tight_loop_contents();
+    for (int i = 0; i < 2; i++) dma_channel_set_irq1_enabled((uint)chans[i], false);
+    /* each channel chained to itself (no chain), so that aborting one does not start the other */
+    for (int i = 0; i < 2; i++) {
+        uint32_t ctrl = dma_hw->ch[chans[i]].al1_ctrl;
+        ctrl = (ctrl & ~DMA_CH0_CTRL_TRIG_CHAIN_TO_BITS) | ((uint)chans[i] << DMA_CH0_CTRL_TRIG_CHAIN_TO_LSB);
+        dma_hw->ch[chans[i]].al1_ctrl = ctrl;
+    }
+    for (int i = 0; i < 2; i++) {
+        dma_channel_abort((uint)chans[i]);
+        dma_hw->ints1 = 1u << chans[i];
+        dma_channel_unclaim((uint)chans[i]);
+        chans[i] = -1;
+    }
+    irq_remove_handler(DMA_IRQ_1, dma_irq);
+    dma_timer_unclaim((uint)pacer);
+    pacer = -1;
+    pwm_set_both_levels(slice, 0, 0);
+    engine_on = false;
+}
+
+uint32_t hal_sound_lock(void) { return save_and_disable_interrupts(); }
+void hal_sound_unlock(uint32_t saved) { restore_interrupts(saved); }

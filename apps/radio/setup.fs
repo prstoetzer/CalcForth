@@ -34,7 +34,7 @@ DECIMAL
   ELSE 16 13 S" not set" AT-TEXT THEN
   1 15 S" Country file:" AT-TEXT
   CTY? IF 16 15 S" apps/radio/cty.dat" AT-TEXT
-  ELSE 16 15 S" none -- see Callsigns, or copy cty.dat" AT-TEXT THEN
+  ELSE 16 15 S" none: see Callsigns, or copy cty.dat" AT-TEXT THEN
   1 17 S" Saved in apps/radio/station.cfg when you leave." AT-TEXT ;
 : SETUP-SCREEN ( -- )
   BLACK FILL-SCREEN  S" My station" TITLE-BAR

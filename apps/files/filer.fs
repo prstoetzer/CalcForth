@@ -218,7 +218,7 @@ CREATE ROW-BYTES 8 ALLOT
   APP-SCREEN
   OLD-FIRMWARE IF BLACK FILL-SCREEN S" Files" TITLE-BAR WHITE COLOR
     0 2 S" Files needs CalcForth 1.2.4 or later, which can read" AT-TEXT
-    0 3 S" the SD card's folders (DIR-OPEN). Update the firmware." AT-TEXT
+    0 3 S" the SD card's folders: please update the firmware." AT-TEXT
     S" Any key" KEY-BAR GETKEY DROP END-APP-SCREEN EXIT THEN
   MAX-ENTRIES 1+ /ENTRY * ALLOCATE IF DROP END-APP-SCREEN EXIT THEN TO ENTRIES
   0 CWD C!  0 WHY C!  READ-FOLDER  0 TO CUR  0 TO LIST-TOP

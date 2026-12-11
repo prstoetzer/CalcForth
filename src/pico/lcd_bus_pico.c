@@ -42,6 +42,15 @@ uint lcd_bus_set_mhz(uint mhz) {
     return lcd_baud;
 }
 
+uint lcd_bus_set_khz(uint khz) {
+    if (khz < 1000) khz = 1000;
+    if (khz > 100000) khz = 100000;
+    if (in_ramwr) lcd_bus_end();
+    wait_idle();
+    lcd_baud = spi_set_baudrate(LCD_SPI, khz * 1000u);
+    return lcd_baud;
+}
+
 uint lcd_bus_get_hz(void) { return lcd_baud; }
 
 bool lcd_bus_init(void) {

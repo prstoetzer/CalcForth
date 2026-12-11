@@ -125,6 +125,11 @@ typedef struct {
 } ntp_info_t;
 void net_ntp_info(ntp_info_t *i);
 
+/* SSH connections (ssh.c): file ids whose bytes are a session's */
+extern const stream_ops_t ssh_ops;
+int ssh_stream_available(void *h);      /* as net_available */
+nsock_t *ssh_stream_socket(void *h);
+
 /* remote console (net_telnet.c) */
 int  telnet_start(int port);
 void telnet_stop(void);

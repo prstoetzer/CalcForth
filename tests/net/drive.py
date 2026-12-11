@@ -93,6 +93,24 @@ check(".WIFI over telnet", b"connected to CalcLab" in d)
 t.send(b"\x1b[A\x1b[A\r")
 d = t.read(1.5)
 check("history recall over telnet", d.count(b"connected to CalcLab") >= 2 or d.count(b"42  ok") >= 2)
+# typing ahead: 5 KB pasted while a line runs waits its turn (TCP holds the
+# rest back), and a Ctrl+C behind waiting input still stops a running loop
+paste = "".join(f": TP{i} {i} ; " + ("\r" if i % 8 == 0 else "") for i in range(1, 401))
+t.buf = b""
+t.send(b"1000 MS\r" + paste.encode() + b"\rTP1 TP200 TP400 + + .\r")
+d = t.read(10.0)
+check("5 KB pasted over telnet while a line runs", b"+ + . 601 " in d)
+t.send(b": SPIN BEGIN AGAIN ;\r")
+t.read(1.0)
+t.buf = b""
+t.send(b"SPIN\r" + b"\\ waiting\r" * 60)
+t.read(0.5)  # the loop runs; 600 bytes wait behind it
+t.send(b"\x03" + b"77 .\r")
+d = t.read(3.0)
+check("Ctrl+C over telnet behind waiting input", b"user interrupt" in d and b"77 . 77 " in d)
+if b"user interrupt" not in d:
+    t.send(b"\x03")  # stop the loop anyway, so the checks below can run
+    t.read(1.0)
 t.close()
 pump(1.0)
 

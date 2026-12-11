@@ -8,8 +8,8 @@
 \   S" Open a file" S" " PICK-FILE  ( c-addr u flag )
 \   S" notes.txt" ['] MY-WRITER SAVE-SAFELY  ( ior )    \ MY-WRITER ( fileid -- )
 \
-\ CalcForth cannot list a folder from a program, so the files are chosen
-\ from those used before, or named.
+\ The files are chosen from those used before, or named; browse.fs chooses
+\ one by going through the card's folders instead.
 
 REQUIRE apps/lib/screen.fs
 DECIMAL

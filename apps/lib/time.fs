@@ -84,7 +84,7 @@ CREATE TZ-START 4 CELLS ALLOT   CREATE TZ-END 4 CELLS ALLOT
 : SKIP1 ( c-addr u -- c-addr' u' )  DUP IF 1 /STRING THEN ;
 : AT? ( c-addr u char -- flag )   \ does the text start with the character?
   OVER IF >R DROP C@ R> = ELSE DROP 2DROP FALSE THEN ;
-: TZ-NAME ( c-addr u dest -- c-addr' u' )   \ letters, or anything in < >
+: TZ-LETTERS ( c-addr u dest -- c-addr' u' )   \ a zone's name: letters, or anything in < >
   {: dest | n :}
   2DUP [CHAR] < AT? IF
     SKIP1 BEGIN n OVER < IF OVER n + C@ [CHAR] > <> ELSE FALSE THEN WHILE n 1+ TO n REPEAT
@@ -109,10 +109,10 @@ CREATE TZ-START 4 CELLS ALLOT   CREATE TZ-END 4 CELLS ALLOT
   SKIP1 TZ-NUM dest !  SKIP1 TZ-NUM dest CELL+ !  SKIP1 TZ-NUM dest 2 CELLS + !
   2DUP [CHAR] / AT? IF SKIP1 TZ-TIME dest 3 CELLS + ! THEN ;
 : TZ-RULE ( c-addr u -- )   \ take a rule to work with
-  TRIM  TZ-SNAME TZ-NAME  TZ-TIME TO TZ-STD
+  TRIM  TZ-SNAME TZ-LETTERS  TZ-TIME TO TZ-STD
   0 TZ-DNAME C!  FALSE TO TZ-SUMMER?  TZ-STD TO TZ-DST
   2DUP [CHAR] , AT? 0= OVER 0<> AND IF
-    TZ-DNAME TZ-NAME
+    TZ-DNAME TZ-LETTERS
     TZ-DNAME C@ IF
       TZ-STD 3600 - TO TZ-DST
       DUP IF 2DUP [CHAR] , AT? 0= IF TZ-TIME TO TZ-DST THEN THEN
@@ -192,3 +192,5 @@ CREATE TZ-START 4 CELLS ALLOT   CREATE TZ-END 4 CELLS ALLOT
     DUP 3600 < IF 60 / N>$ $+ [CHAR] m $C+ ELSE
     DUP DAY-SECS < IF 3600 / N>$ $+ [CHAR] h $C+ ELSE
     DAY-SECS / N>$ $+ [CHAR] d $C+ THEN THEN THEN $> ;
+: AGO+ ( secs -- )   \ add how long ago to the string: now, or 5m ago
+  AGE$ 2DUP S" now" COMPARE >R $+ R> IF S"  ago" $+ THEN ;

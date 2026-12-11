@@ -23,8 +23,9 @@ country's), **D** takes the chosen one off. The list is kept in
 
 The first line, Here, is the PicoCalc's own time: set its time zone with
 `TZ` at the prompt, as in `S" America/New_York" TZ`, and its clock with
-`SET-TIME` (a Pico 2 W sets the clock from the Internet). If SatTrack knows
-where you are, Here is on the map too.
+`SET-TIME` (a Pico 2 W sets the clock from the Internet). If the grid
+square in the Radio menu's My station (or else SatTrack) says where you
+are, Here is on the map too.
 
 ## Atlas
 
@@ -40,7 +41,8 @@ its facts: capital, where it is, population, area, languages, government,
 independence, currency, GDP a head, life expectancy, highest point,
 national symbols and Internet code. **F** finds a country by part of its
 name, and **L** lists them all (a letter jumps to it). It starts at the
-country nearest SatTrack's location, if there is one.
+country nearest My station's grid square (or SatTrack's location), if
+there is one.
 
 ## Earthquakes
 
@@ -50,7 +52,7 @@ On a Pico 2 W, `QUAKES` fetches the US Geological Survey's feed of
 earthquakes and shows them on a map, each a ring as many pixels across as
 its magnitude, red when shallow (under 70 km deep), orange to 300 km and
 yellow deeper; Tab shows the list, newest or strongest first (**O**), and
-Enter one quake's details. **F** chooses the feed: magnitude 2.5 and over
+Enter one quake's details, with a map of the land around it. **F** chooses the feed: magnitude 2.5 and over
 today, 4.5 and over this week, the significant ones this month, or 2.5 and
 over this week. The last one fetched is kept in `apps/world/quakes.json`.
 

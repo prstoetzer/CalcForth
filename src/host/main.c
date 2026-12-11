@@ -17,6 +17,7 @@
 #include "hal.h"
 #include "console.h"
 #include "lcd.h"
+#include "options.h"
 
 extern bool host_interactive;
 void host_tty_raw(void);
@@ -68,7 +69,17 @@ static void w_system(void) {
     push(system(s));
 }
 
+/* SOUND-RENDER ( addr frames -- ): the sample engine's next frames, as 16-bit
+ * left and right pairs, made at once rather than as time passes (for tests) */
+#include "sound.h"
+static void w_sound_render(void) {
+    cell n = pop();
+    int16_t *p = (int16_t *)pop();
+    if (n > 0) snd_render_manual(p, (int)n);
+}
+
 const cword_t platform_words[] = {
+    {"SOUND-RENDER", w_sound_render, 0},
     {"SCREENSHOT", w_screenshot, 0},
     {"LCD-BYTES", w_lcd_bytes, 0},
     {"SYSTEM", w_system, 0},
@@ -78,10 +89,13 @@ int main(int argc, char **argv) {
     signal(SIGUSR1, on_usr1);
     bool quiet = false, force_interactive = false, stay = true;
     host_interactive = isatty(0);
+    options_boot(0);
     lcd_init();
     io_init();
     con_init();
     serial_echo = true;
+    options_boot(1);
+    options_boot(2);
     forth_init();
     if (!forth_load_core()) return 1;
 #ifdef CALCFORTH_NET

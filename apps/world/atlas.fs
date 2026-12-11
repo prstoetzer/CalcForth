@@ -13,6 +13,7 @@ REQUIRE apps/lib/screen.fs
 REQUIRE apps/lib/time.fs
 REQUIRE apps/lib/worldmap.fs
 REQUIRE apps/lib/maidenhead.fs
+REQUIRE apps/lib/station.fs
 DECIMAL
 
 \ ---------------------------------------------------------------- the data
@@ -168,7 +169,7 @@ CREATE REC-LINE 260 ALLOT   CREATE REC-TZ 64 ALLOT
 : ATLAS ( -- )
   LOAD-ATLAS 0= IF ." The atlas needs apps/world/atlas.idx and atlas.dat" CR EXIT THEN
   APP-SCREEN  1 TO ZOOM
-  SATTRACK-QTH IF NEAREST ELSE 0 #LANDS 0 DO I LAND$ S" United Kingdom" COMPARE 0= IF DROP I THEN LOOP THEN
+  STATION-LOAD  MY-QTH IF NEAREST ELSE 0 #LANDS 0 DO I LAND$ S" United Kingdom" COMPARE 0= IF DROP I THEN LOOP THEN
   TO CUR
   ATLAS-SCREEN
   BEGIN

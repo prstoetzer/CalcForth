@@ -1,7 +1,8 @@
 # CalcForth host build (Linux) for development and testing.
 #   make            64-bit host binary  build/host/calcforth
 #   make host32     32-bit host binary  build/host32/calcforth (same cell size as the Pico)
-#   make test       run the Forth-2012 test suites and the apps library checks with both
+#   make test       run the Forth-2012 test suites, the apps library checks and the
+#                   console typing-ahead checks (tests/paste.py) with both
 #   make test-apps  just the apps library checks (tests/apps)
 #   make host-net   host binary with Wi-Fi simulated over a TAP device (needs PICO_SDK_PATH, root)
 #   make test-net   network tests against local servers on that TAP device
@@ -9,7 +10,7 @@
 #   make book       the tutorial book as a PDF, build/book/programming-the-picocalc-in-forth.pdf
 
 CC      ?= gcc
-CFLAGS  ?= -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -std=gnu11
+CFLAGS  ?= -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -std=gnu11 -fwrapv -DCALCFORTH_MP3
 SRC_CORE := $(wildcard src/core/*.c)
 SRC_HOST := $(wildcard src/host/*.c)
 FORTH_SRC := src/forth/core.fs
@@ -43,7 +44,7 @@ NETINC  := -Isrc/net -I$(LWIP)/src/include -I$(LWIP)/contrib/ports/unix/port/inc
            -I$(LWIP)/src/apps/altcp_tls -I$(MBED)/include -DMBEDTLS_CONFIG_FILE='"cf_mbedtls_config.h"'
 NETLIB_OBJ := $(patsubst $(LWIP)/%.c,$(HN)/lwip/%.o,$(LWIP_SRC)) \
               $(patsubst $(MBED)/%.c,$(HN)/mbedtls/%.o,$(MBED_SRC)) $(HN)/altcp_tls_mbedtls.o
-NET_SRC := $(wildcard src/net/net_*.c)
+NET_SRC := $(wildcard src/net/net_*.c) src/net/ssh.c src/net/ed25519.c
 
 $(HN)/lwip/%.o: $(LWIP)/%.c src/net/lwipopts.h
 	@mkdir -p $(dir $@)
@@ -71,6 +72,8 @@ test: host host32
 	tests/run-suite.sh build/host/calcforth
 	tests/apps/run.sh build/host32/calcforth
 	tests/apps/run.sh build/host/calcforth
+	python3 tests/paste.py build/host32/calcforth
+	python3 tests/paste.py build/host/calcforth
 
 # the apps library checks on their own
 test-apps: host host32

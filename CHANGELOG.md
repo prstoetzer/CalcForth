@@ -1,5 +1,143 @@
 # Changes
 
+## 1.2.5
+
+1.2.5 adds sound and music, pictures, video, settings kept in flash, terminal
+emulation and an SSH client to the firmware, and new programs that use them:
+a music player, a piano, a picture viewer, a drawing program, a video player,
+an e-book reader, Settings and a terminal. The apps were also gone over for
+how they work and look.
+
+New in the firmware:
+
+- A sound engine: up to 16 voices mixed in 16-bit stereo at about 44.1 kHz
+  on the PicoCalc's speakers. Tones, `PLAY`'s tunes and the rest all play on
+  it, together if need be (docs/MANUAL.md, section 4).
+  - Notes on eight instruments (piano, electric piano, organ, strings,
+    flute, square wave, plucked string, marimba) and a drum kit, each with
+    its own envelope:
+    `NOTE-ON`, `NOTE-OFF`, `NOTES-OFF`, `VOICE-NOTE`, `VOICE-LEVEL`.
+  - ProTracker MOD files, four to eight channels with all of ProTracker 2's
+    effects: `MOD-PLAY` and the words to follow and steer the song.
+  - Standard MIDI files on the eight instruments and the drums: `MIDI-PLAY`,
+    `MIDI-TIME`, `MIDI-SEEK`.
+  - MP3 (with minimp3, on the RP2350) and WAV files streamed from the SD
+    card: `MP3-PLAY`, `WAV-PLAY`, `STREAM-TIME`, `STREAM-SEEK`,
+    `STREAM-INFO`.
+  - `SOUND-LEVEL` for level meters, `SOUND-PAUSE`, `SOUND-RATE`; `QUIET`
+    stops everything.
+- Pictures: JPEG (baseline), PNG (every kind), GIF and BMP files drawn
+  straight from the SD card, made smaller to fit a box, a few rows at a
+  time (`IMAGE-DRAW`, `IMAGE-SIZE`, `IMAGE-PART` to look closer;
+  `JPEG-DRAW` for a JPEG in memory).
+- Video: AVI files with Motion-JPEG pictures and PCM sound, the pictures
+  kept in step with the sound by leaving out frames that are late
+  (`VIDEO-OPEN`, `VIDEO-FRAME`, `VIDEO-SEEK` and others).
+- The screen read back: `READ-RECT`, `SAVE-BMP` (a part of the screen to a
+  BMP file), `FLOOD` and `FLOOD-BOX` (flood fill), and `SCREEN>PSRAM`
+  `PSRAM>SCREEN` (copies, for undoing).
+- `INFLATE` unpacks DEFLATE data (ZIP files, EPUB books).
+- `OPTION`, as in MMBasic: settings kept in flash across power-off and put
+  into effect at each start: the processor's speed (48 to 250 MHz, with the
+  core voltage raised above the standard speed), the screen's bus, the
+  font and colours at the prompt, the screen and keyboard lights, turning
+  the screen off after a while without a key, the status line, the volume,
+  the serial ports and their speed, and the time zone. A start at a speed
+  the chip cannot manage is caught by the watchdog, and the next start is
+  at the standard speed, with the option put back. `OPTION LIST`,
+  `OPTION RESET`, and for programs `OPTION@`, `OPTION!`, `SAVE-OPTIONS` and
+  the rest (section 5). The options' flash sector is kept clear of the SD
+  card's UF2 loader (section 13).
+- Terminal emulation in the console: `TERMINAL-MODE` makes it a VT100 with
+  xterm's additions (scrolling regions, insert and delete, the alternate
+  screen, cursor keys, DEC line drawing, UTF-8 and box drawing in the fonts'
+  characters, answers to the cursor and device reports), a VT52 or a dumb
+  terminal; `TERMINAL-KEY` gives the bytes each key sends, and
+  `TERMINAL-REPLY` the answers to send back (section 2).
+- An SSH client on the Pico 2 W: `SSH-OPEN`, `SSH-LOGIN`, `SSH-SHELL`,
+  `SSH-RESIZE`, with curve25519 and NIST P-256 key exchange, Ed25519, ECDSA
+  and RSA host keys, AES-GCM and AES-CTR, password and keyboard-interactive
+  logins; an SSH connection is a file id, as a TCP one is (section 12).
+- `TZ-NAME` lists the time zones `TZ` knows by name, `CPU-MHZ?` the speeds
+  the processor can be set to, `STATUS?` whether the status line is on,
+  `SCREEN-ON` wakes the screen, `RAW-KEYS` passes keys through untouched,
+  and `CURSOR-TICK` keeps the cursor blinking in a program's own loop.
+- An error now shows the message a word left with it for the standard
+  codes too (`result out of range: VOLUME is 0 to 100`), and `CATCH`
+  clears it.
+- The start-up banner counts the dictionary free after the core words are
+  loaded, as `UNUSED` does.
+
+New programs (apps):
+
+- Media (apps/media): Music plays MOD, MIDI, MP3 and WAV files through a
+  folder, with shuffle, repeat, seeking and level meters; Piano plays the
+  keyboard as a musical keyboard on the eight instruments and the drums,
+  records, and saves and opens MIDI files; Pictures shows JPEG, PNG, GIF
+  and BMP files, closer up or as a slide show; Paint draws with ten tools
+  and 32 colours, with undo, and saves BMP files; Videos plays AVI films;
+  Books reads EPUB books and text files, with chapters, finding and the
+  place kept.
+- Settings (apps/settings): the `OPTION` settings, the time zone from a
+  list, the clock, starting with the menu, Wi-Fi, and what the PicoCalc has.
+- Terminal (apps/net): telnet, SSH and raw TCP connections to other
+  computers, as a VT100, VT52 or dumb terminal, with the connections kept,
+  three sizes of letters, and SSH host keys checked against
+  `apps/net/known_hosts`.
+- The home screen has ten tiles, with Media and Settings; the keys 1 to 9
+  and 0 choose them.
+- Library (apps/lib): `browse.fs` (choosing a file through the card's
+  folders), `zip.fs` (ZIP files), `html.fs` (HTML files into text, a piece
+  at a time), `autostart.fs` (the menu at start-up); `RF>F` and `RF-ROW`
+  (frequencies typed in MHz) in eng.fs and form.fs, and `AGO+` in time.fs.
+  The library's guide now covers every library, with each one's words
+  (apps/lib/README.md).
+
+Changed:
+
+- The apps were gone over for how they work and look: the world clock's
+  big digits no longer cover the place's name; the Sun and Moon by each
+  city show on the chosen row too; the star chart's names stay on the
+  screen; the earthquakes' details have a map of the land around the
+  quake; the APRS map has the finer coastline and keeps names from lying
+  over each other; DX cluster talk is wrapped at spaces instead of cut
+  off; the MUF chart names the bands clear of its lines; Gopher breaks long
+  menu lines at spaces to fit the screen instead of running off it; the
+  weather's "today" is the day where the forecast is for, and its lists
+  start at the current hour; column headings line up in the band plan
+  and spots; and the logbook says when it is empty.
+- Programs that need to know where you are (the world clock, atlas,
+  weather, MUF, paths and locators) start from the grid square in the
+  Radio menu's My station, else SatTrack's location.
+- Worksheets take a radio frequency typed as a plain number in MHz
+  (`14.2`), as hams type them; a prefix says otherwise (`7125k`).
+- A program run from the menu leaves the status line as it found it,
+  rather than always turning it on.
+- view.fs says when a text was too long for memory and was cut short.
+- time.fs's internal `TZ-NAME` is now `TZ-LETTERS`, so it no longer hides
+  the firmware's `TZ-NAME`.
+- The manual covers every word the firmware has beyond the standard,
+  including the host build's own (`SCREENSHOT`, `SYSTEM`, `SOUND-RENDER`,
+  `LCD-BYTES`) and its options.
+- The self-test checks the new words too: the terminal modes, reading the
+  screen back and flood fill, notes, a MOD and a MIDI file it makes in
+  memory, the options, a BMP it saves and reads back, INFLATE, and a WAV
+  file it writes and plays.
+- An error that reaches the prompt puts the console back in its own mode
+  (`0 TERMINAL-MODE`) with `RAW-KEYS` off, so stopping a terminal program
+  with Brk leaves a usable prompt.
+- Text typed or pasted ahead into the serial ports or telnet while a line
+  is still running is no longer cut short after 256 characters: what the
+  key queue has no room for waits its turn (about 2 KB on the USB-C port;
+  the Pico's USB port and telnet hold the computer back instead), and
+  Ctrl-C still stops the running line.
+- New checks (`make test`): the sound engine, the picture decoders,
+  `INFLATE`, the options, the video player and the libraries the media
+  programs use, on made-up files, and typing ahead into a busy console
+  (tests/paste.py); and (`make test-net`) the Terminal over telnet and
+  SSH, the SSH client against a scripted server for each kind of key, key
+  exchange and cipher, and a long paste into the telnet console.
+
 ## 1.2.4
 
 1.2.4 adds words for reading directories, and is the first release with

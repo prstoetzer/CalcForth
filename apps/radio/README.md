@@ -36,7 +36,9 @@ RADIO
 
 The programs marked Pico 2 W fetch what they show over Wi-Fi (set it up
 with `WIFI-SETUP` at the `ok` prompt); the others work anywhere. F1 (or
-`?` in the worksheets) shows each one's keys.
+`?` in the worksheets) shows each one's keys. In the worksheets a
+frequency typed as a plain number is in MHz (`14.2`); a prefix says
+otherwise (`7125k`, `2.4G`).
 
 ## My station
 
@@ -112,8 +114,8 @@ best band at that hour and the highest one open.
 
 - **T** sets the place to reach: a Maidenhead locator (`JO01`), a latitude
   and longitude (`51.5 -0.1`), or a city's name, chosen from the 540 cities
-  of the world clock. **F** sets where you are; it starts at SatTrack's
-  location.
+  of the world clock. **F** sets where you are; it starts at My station's
+  grid square.
 - **U** fetches the solar data from NOAA's Space Weather Prediction Center
   on a Pico 2 W: today's 10.7 cm solar flux, the smoothed sunspot number
   NOAA predicts for the month, and the planetary K index. They are kept in

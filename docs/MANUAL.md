@@ -26,9 +26,13 @@ floating-point stack.
   extensions; on the Pico 2 W, networking words as well (section 12). Not provided: the assembler words `CODE`, `;CODE`,
   `ASSEMBLER`, and the `EDITOR` vocabulary.
 - **Errors** print the word, the code and a message; inside a file they also
-  show the file name, line number and the source line with a marker. Standard
-  `THROW` codes are used (-4 stack underflow, -13 undefined word, ...);
-  -300 means no SD card, and -310 to -324 are network errors (section 12).
+  show the file name, line number and the source line with a marker. A word
+  that knows more says so after the message (`result out of range: VOLUME is
+  0 to 100`, `non-existent file: notes.txt`). Standard `THROW` codes are used
+  (-4 stack underflow, -13 undefined word, ...); -300 means no SD card,
+  -310 to -324 are network errors (section 12), -330 to -332 sound files and
+  pictures CalcForth cannot read (sections 3 and 4), and -340 to -343 SSH
+  (section 12).
 - **Interrupting**: Brk (Shift+Esc) or Ctrl-C stops a running program with
   error -28. Stack overflow and underflow are always checked, `EXECUTE` checks
   its execution token, and a memory access the processor faults on (an
@@ -51,12 +55,14 @@ floating-point stack.
 
 ### Start-up
 
-At power-up CalcForth initialises the screen, keyboard, SD card, PSRAM and
-sound, prints a banner, starts joining the saved Wi-Fi network (Pico 2 W
-firmware, if `WIFI-SETUP` saved one), then looks for `autoexec.fs`: if `/forth` exists it
-becomes the current directory and `autoexec.fs` is loaded from there,
-otherwise from the card's root. Hold any key while the PicoCalc starts to
-skip it.
+At power-up CalcForth sets the processor's speed, initialises the screen,
+keyboard, SD card, PSRAM and sound, puts the saved `OPTION` settings into
+effect (section 5: the font, colours, lights, volume, serial ports, time
+zone ...), prints a banner, starts joining the saved Wi-Fi network (Pico 2 W
+firmware, if `WIFI-SETUP` saved one), then looks for `autoexec.fs`: if
+`/forth` exists it becomes the current directory and `autoexec.fs` is
+loaded from there, otherwise from the card's root. Hold any key while the
+PicoCalc starts to skip it.
 
 ### Self-test
 
@@ -96,6 +102,16 @@ To connect, plug a USB cable into either port and open the serial device at
 Characters that cannot come from a terminal, such as a lone byte of line noise
 from the USB-C chip while it has no cable, are ignored.
 
+Text pasted into the terminal is read in its turn: while a line is still
+running (drawing, waiting with `MS`, loading a file), what comes after it
+waits until the prompt asks for it. The USB-C port keeps about 2 KB waiting;
+it cannot ask the computer to stop sending, so a longer paste behind a line
+that runs for a long time loses the rest. The Pico's USB port and a telnet
+client are held back instead, so nothing is lost there. Ctrl-C still stops
+a running line while other input waits, though on the Pico's USB port and
+over telnet only while less than about 1 KB waits: beyond that, the
+computer holds the Ctrl-C back with the rest.
+
 | Word | Stack | Meaning |
 |---|---|---|
 | `SERIAL-ON` `SERIAL-OFF` | ( -- ) | mirror output to the serial ports or stop |
@@ -126,7 +142,9 @@ The console is a hardware-scrolled text screen. Its size depends on the font:
 | `PALETTE!` | ( color n -- ) | redefine palette entry n |
 | `PALETTE@` | ( n -- color ) | read palette entry n |
 | `CURSOR-ON` `CURSOR-OFF` | ( -- ) | show or hide the cursor |
+| `CURSOR-TICK` | ( -- ) | for a program that reads keys with `KEY?` or `EKEY?` in a loop of its own: show the cursor where output left it, blinking, as `KEY` does while it waits (call it on each turn of the loop) |
 | `STATUS-ON` `STATUS-OFF` | ( -- ) | show or hide the status line (clears the screen) |
+| `STATUS?` | ( -- flag ) | is the status line shown? |
 | `STATUS-UPDATE` | ( -- ) | redraw the status line now |
 | `REDRAW` | ( -- ) | repaint the whole console |
 | `DISPLAY` | ( flag -- ) | turn the LCD on or off |
@@ -147,6 +165,8 @@ cursor movement (`ESC[` A-H), erase (J, K, X), insert and delete characters and
 lines (@, P, L, M), colours with `ESC[...m` (16-colour, 256-colour and 24-bit
 forms, mapped to the nearest palette entry), save/restore cursor (s, u,
 `ESC 7`, `ESC 8`) and `ESC[?25l` / `ESC[?25h` to hide and show the cursor.
+`TERMINAL-MODE` (below) makes it a fuller terminal, for showing what another
+computer sends.
 
 **Graphics characters**: codes 128-159 are drawn as box-drawing and block
 graphics in every font:
@@ -163,6 +183,65 @@ graphics in every font:
 | 135 | ┤ | 143 | ▐ | 151 | ■ | 159 | ▼ |
 
 `131 EMIT` draws ┐. Over the serial port these characters are sent as UTF-8.
+
+### Terminal emulation
+
+In its usual mode the console is CalcForth's own: a line feed starts a new
+line, and codes 128-255 are the font's characters. `TERMINAL-MODE` makes it
+a terminal for another computer instead, as the Terminal program
+(apps/net/terminal.fs) uses it for telnet and SSH sessions: what the other
+computer sends is given to `TYPE` as it comes.
+
+| Mode | What the console is |
+|---|---|
+| 0 | CalcForth's console (the usual) |
+| 1 | a VT100 with the xterm additions programs expect (`TERM=xterm`) |
+| 2 | a VT52 |
+| 3 | a dumb terminal: text, CR, LF (a new line), backspace, tab and bell |
+
+In mode 1 the console takes, besides the sequences above: a scrolling
+region (`ESC[t;br`) for line feeds, `ESC D`, `ESC M` (reverse index),
+`ESC E`, `ESC[S` and `ESC[T` (scroll up and down) and inserting and deleting
+lines; line feeds that only move down; tab stops every 8 columns that move
+the cursor without erasing; insert mode (`ESC[4h`); the cursor-key mode
+(`ESC[?1h`), origin mode (`ESC[?6h`) and wrapping at the right edge
+(`ESC[?7l` turns it off); the other screen (`ESC[?1049h`, `?47h`, `?1047h`:
+cleared rather than kept); the DEC line-drawing set (`ESC(0`, `ESC)0`, SO
+and SI) drawn with the box-drawing characters; answers to "where is the
+cursor?" (`ESC[6n`), "are you there?" (`ESC[5n`) and "what are you?"
+(`ESC[c`, `ESC[>c`, `ESC Z`); `ESC c` (reset) and `ESC[!p` (soft reset); and
+it passes over window titles and other strings (`ESC]`, `ESC P`, `ESC _`
+... up to BEL or `ESC \`) and sequences it does not know. Text is read as
+UTF-8: Latin-1 letters as the font has them, box drawing, blocks, arrows
+and card suits as the graphics characters 128-159, a few others (dashes,
+quotes) as their nearest ASCII, accents that combine with the letter before
+them left out, wide characters (Chinese, Japanese, emoji) as `??` so the
+columns stay in step, and anything else as `?`. A byte from 160 up that is
+not part of UTF-8 is taken as Latin-1. In mode 2 the console takes the VT52's
+`ESC A` to `ESC D`, `ESC H`, `ESC I`, `ESC J`, `ESC K`, `ESC Y` row col,
+`ESC F` and `ESC G` (graphics), `ESC Z` and `ESC <` (into mode 1).
+
+While a terminal mode is on, the serial ports are sent the other computer's
+bytes as they came, so a terminal on the USB-C port shows the session too. An
+error that reaches the prompt (Brk, say) puts the console back in mode 0
+and `RAW-KEYS` off.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `TERMINAL-MODE` | ( n -- ) | 0 CalcForth's console, 1 VT100/xterm, 2 VT52, 3 dumb (resets the colours, scrolling region and modes) |
+| `TERMINAL-MODE@` | ( -- n ) | the mode in use |
+| `TERMINAL-KEY` | ( key -- c-addr u ) | the bytes a key (as `EKEY` gives it, with Shift, Ctrl and Alt) sends to the other computer in this mode: arrows as `ESC[A` or `ESC OA` (in cursor-key mode), `ESC[1;5A` with Ctrl and so on, Home and End, Ins, Del, PgUp, PgDn, F1-F12 as xterm sends them, Backspace as DEL (127; BS in modes 2 and 3), Shift+Tab as `ESC[Z`, Alt+key with `ESC` before it, a Latin-1 letter as UTF-8; in mode 2 the VT52's keys; mode 3 has no keys for moving about |
+| `TERMINAL-REPLY` | ( -- c-addr u ) | the answers the console owes the other computer (to "where is the cursor?" and the like), to be sent to it; taking them empties the queue |
+| `RAW-KEYS` | ( flag -- ) | true: Ctrl-C is a key like any other (code 3), for sending on; only Brk (Shift+Esc) stops a program |
+
+```forth
+\ a session's loop, with CONN a connection's file id (see section 12)
+CREATE IN 256 ALLOT
+: SHOW ( -- )  CONN SOCKET-AVAILABLE 0 MAX 256 MIN ?DUP IF IN SWAP CONN READ-FILE THROW IN SWAP TYPE THEN ;
+: SEND-KEYS ( -- )  BEGIN EKEY? WHILE EKEY TERMINAL-KEY CONN WRITE-FILE THROW REPEAT ;
+: SESSION ( -- )  1 TERMINAL-MODE  TRUE RAW-KEYS
+  BEGIN SHOW  TERMINAL-REPLY CONN WRITE-FILE THROW  SEND-KEYS  CURSOR-TICK  1 MS AGAIN ;
+```
 
 ## 3. Graphics
 
@@ -188,6 +267,12 @@ whatever is on the screen, so graphics programs usually start with `PAGE` and
 | `BLIT` | ( addr x y w h -- ) | copy w*h 16-bit RGB565 pixels from memory |
 | `GTEXT` | ( x y c-addr u -- ) | draw text in the drawing colour, transparent background |
 | `GTEXT-BG` | ( x y c-addr u color -- ) | draw text on a solid background |
+| `READ-RECT` | ( addr x y w h -- ) | read a rectangle of the screen into memory, w*h 16-bit RGB565 pixels a row at a time (the parts off the screen are left as they were) |
+| `FLOOD` | ( x y -- ) | fill the area of one colour around x y with the drawing colour, as far as the flood box goes |
+| `FLOOD-BOX` | ( x y w h -- ) | the box `FLOOD` keeps inside (the whole screen until it is set) |
+| `SAVE-BMP` | ( x y w h c-addr u -- ior ) | write a rectangle of the screen to a file as a 24-bit BMP picture |
+| `SCREEN>PSRAM` | ( paddr x y w h -- ) | copy a rectangle of the screen to PSRAM at paddr, 2 bytes a pixel (an undo, say) |
+| `PSRAM>SCREEN` | ( paddr x y w h -- ) | and back |
 | `SCREEN-WIDTH` `SCREEN-HEIGHT` | ( -- 320 ) | screen size |
 
 Colour constants: `BLACK WHITE RED GREEN BLUE YELLOW CYAN MAGENTA GRAY
@@ -201,20 +286,72 @@ BLACK COLOR 130 140 10 FILL-CIRCLE  190 140 10 FILL-CIRCLE
 WHITE COLOR 100 300 S" Hello, PicoCalc" GTEXT
 ```
 
-## 4. Sound
+`READ-RECT`, `FLOOD`, `SAVE-BMP` and the PSRAM copies read the screen back
+from the LCD, so they see whatever is drawn there, text included.
 
-The PicoCalc's two speakers play square waves.
+### Pictures
+
+JPEG, PNG, GIF and BMP files are drawn straight from the SD card, made
+smaller to fit a box and centred in it (never made larger), so a photograph
+of any size can be shown. No more of the picture is held in memory than a
+few rows at a time.
 
 | Word | Stack | Meaning |
 |---|---|---|
-| `TONE` | ( freq ms -- ) | play a tone and wait |
+| `IMAGE-SIZE` | ( c-addr u -- w h ior ) | a picture file's width and height, read from its header |
+| `IMAGE-DRAW` | ( c-addr u x y w h -- ior ) | draw a picture file to fit the box x y w h, keeping its shape |
+| `IMAGE-PART` | ( x y w h -- ) | for the next `IMAGE-DRAW` only: draw just this part of the picture (in the picture's own pixels), to fit the box, for looking closer |
+| `JPEG-DRAW` | ( addr u x y -- ior ) | draw a JPEG held in memory at its own size, its top left at x y (what does not fit is left out) |
+| `JPEG-SIZE` | ( addr u -- w h ior ) | a JPEG in memory's width and height |
+
+- **JPEG**: baseline and extended (Huffman) files, 8-bit, grey or colour
+  with any subsampling up to 2x2, with restart markers. A picture more than
+  twice the box's size is decoded at 1/2, 1/4 or 1/8 of its size, which
+  is much quicker. Progressive and arithmetic-coded JPEGs give -332.
+- **PNG**: every colour type and bit depth, transparency (`tRNS` and
+  alpha), and interlaced files (drawn from their last pass).
+- **GIF**: the first picture of the file, transparency and interlacing.
+- **BMP**: 1, 4, 8, 16, 24 and 32 bits a pixel, uncompressed or with bit
+  fields; RLE-compressed BMPs give -332.
+
+Rows that come from the top down are averaged into the screen's pixels,
+so pictures made smaller stay smooth; interlaced rows are sampled.
+Transparent parts take the drawing colour (`COLOR`), so a picture can be
+shown on any background. The errors: -331 not a picture CalcForth can read
+(or a damaged one), -332 a kind it does not draw, -59 not enough memory
+(the decoders use the heap, then the C heap, a few kilobytes for most
+pictures and up to about 40 KB for large JPEGs), -38 no such file. Brk
+stops a large picture part way with -28.
+
+```forth
+S" /pictures/garden.jpg" 0 0 320 320 IMAGE-DRAW THROW
+\ the top-left quarter of a 640 x 480 picture, as large as the screen allows
+0 0 320 240 IMAGE-PART  S" /pictures/map.png" 0 0 320 320 IMAGE-DRAW THROW
+```
+
+## 4. Sound and video
+
+The PicoCalc's two speakers are driven by a sample engine: up to 16 voices
+mixed into 16-bit stereo at about 44.1 kHz (`SOUND-RATE` gives the rate
+exactly). It starts when something plays and lets the speakers rest when
+nothing has played for two seconds. On it play tones and tunes, notes on
+eight instruments and a drum kit, ProTracker MOD files, MIDI files, and MP3
+and WAV files from the SD card, all at once if need be. `VOLUME` sets the
+loudness of everything.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `TONE` | ( freq ms -- ) | play a square-wave tone and wait |
 | `SOUND` | ( freq -- ) | start a continuous tone (0 stops it) |
-| `QUIET` | ( -- ) | stop any sound or music |
+| `QUIET` | ( -- ) | stop every sound: tones, tunes, notes, MOD and MIDI files and streams |
 | `BEEP` | ( -- ) | a short beep |
-| `VOLUME` | ( 0-100 -- ) | loudness |
+| `VOLUME` | ( 0-100 -- ) | loudness, for everything (60 at the start, or `OPTION VOLUME`) |
 | `VOLUME@` | ( -- n ) | current loudness |
 | `PLAY` | ( c-addr u -- ) | play a tune in Music Macro Language, in the background |
 | `PLAYING?` | ( -- flag ) | is a tune still playing? |
+| `SOUND-RATE` | ( -- hz ) | the engine's sample rate |
+| `SOUND-LEVEL` | ( -- left right ) | how loud the output has been lately, 0-255 each side, for level meters |
+| `SOUND-PAUSE` | ( flag -- ) | true holds the MOD and MIDI players and the stream where they are; false lets them go on |
 
 Music Macro Language, as in many BASICs: notes `A`-`G` with `#` or `+` for
 sharp and `-` for flat, an optional length (1 whole, 2 half, 4 quarter, 8 ...)
@@ -225,6 +362,141 @@ Spaces are ignored. The tune keeps playing while you type.
 
 ```forth
 S" T140 O4 L4 EEFG GFED CCDE E.D8D2" PLAY
+```
+
+### Notes and instruments
+
+Notes are numbered as in MIDI: 60 is middle C, 69 the A at 440 Hz, and each
+step is a semitone. Velocity 1-127 is how hard the note is struck: louder,
+and on the piano brighter. A note sounds until `NOTE-OFF`, then dies away
+as its instrument does (a piano or a plucked string also dies away while it
+is held). Voices are shared: when all are busy the oldest dying note, or
+else the oldest note, gives way.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `NOTE-ON` | ( note velocity instrument -- voice ) | start a note; the voice playing it, or -1 |
+| `NOTE-OFF` | ( voice -- ) | let it go |
+| `NOTES-OFF` | ( -- ) | let every note go |
+| `VOICE-NOTE` | ( voice -- note ) | the note a voice holds (and is not letting go), or -1, so a program can light the keys being played |
+| `VOICE-LEVEL` | ( voice -- 0-255 ) | how loud a voice is now |
+
+| Instrument | | Instrument | |
+|---|---|---|---|
+| 0 | piano | 5 | square wave |
+| 1 | electric piano | 6 | plucked string |
+| 2 | organ | 7 | marimba |
+| 3 | strings | 8 | drums |
+| 4 | flute | | |
+
+The drums follow General MIDI's percussion notes: 35 and 36 bass drum,
+37 side stick, 38 and 40 snare, 39 clap, 41, 43, 45, 47, 48 and 50 toms
+(low to high), 42 and 44 closed hi-hat, 46 open hi-hat, 49, 52, 55 and 57
+crash cymbals, 51, 53 and 59 ride; any other note is a burst of noise.
+
+```forth
+60 100 0 NOTE-ON  64 100 0 NOTE-ON  67 100 0 NOTE-ON   \ a C major chord on the piano
+1000 MS  NOTES-OFF
+36 120 8 NOTE-ON DROP   \ a bass drum
+```
+
+### MOD files
+
+ProTracker MOD files play from memory, which must hold the whole file and
+stay put while it plays: load it with `READ-FILE` into memory from
+`ALLOCATE` or `ALLOT`. Four to eight channels (`M.K.`, `4CHN`, `6CHN`,
+`8CHN`, `FLT4`, `FLT8` and the like), 31 samples or the oldest
+Soundtracker files' 15, speed and tempo, and all of ProTracker 2's effects,
+the E commands included. A MOD takes as many voices as it has channels,
+from voice 0, while it plays.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `MOD-PLAY` | ( addr u -- ior ) | play a MOD file held in memory; -330 if it is not one |
+| `MOD-STOP` | ( -- ) | stop it |
+| `MOD-PLAYING?` | ( -- flag ) | is one playing? |
+| `MOD-LOOP` | ( flag -- ) | true: start again at the end, for ever; false: stop at the end (it stays set from one MOD to the next) |
+| `MOD-POSITION` | ( -- order row ) | where it is: the place in the song's order list, and the row of that pattern (0-63) |
+| `MOD-JUMP` | ( order -- ) | go to a place in the song |
+| `MOD-INFO` | ( -- orders channels ) | the song's length and channels |
+| `MOD-SAMPLES` | ( -- n ) | 31, or 15 for an old Soundtracker file (0 without a MOD) |
+| `MOD-PATTERN` | ( order -- pattern ) | the pattern at a place in the song |
+| `MOD-CELL` | ( order row channel -- x ) | one note of the song as the file holds it: 4 bytes, the first in the top 8 bits: the sample number's high 4 bits and the 12-bit period, then its low 4 bits, the effect and its parameter |
+
+### MIDI files
+
+Standard MIDI files (format 0 or 1) play from memory, as MOD files do, on
+the instruments above: each General MIDI program is played by the nearest
+of the eight, and channel 10 by the drums. The player follows tempo
+changes, channel volume and expression, the sustain pedal, pitch bend and
+the controllers that turn notes off.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `MIDI-PLAY` | ( addr u -- ior ) | play a MIDI file held in memory; -330 if it is not one |
+| `MIDI-STOP` | ( -- ) | stop it |
+| `MIDI-PLAYING?` | ( -- flag ) | is one playing? |
+| `MIDI-LOOP` | ( flag -- ) | start again at the end |
+| `MIDI-TIME` | ( -- ms total-ms ) | how far it has played, and how long it is |
+| `MIDI-SEEK` | ( ms -- ) | go to a time |
+
+### MP3 and WAV files
+
+MP3 and WAV files are played straight from the SD card, a piece at a time,
+so they may be of any length. MP3 needs the RP2350's floating-point unit:
+it is in the Pico 2 and Pico 2 W firmware (MPEG-1, 2 and 2.5 layer III, any
+bit rate, mono or stereo). WAV files may be 8, 16 or 24-bit PCM, mono or
+stereo, at any rate. One stream plays at a time; starting another stops it.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `MP3-PLAY` | ( c-addr u -- ior ) | play an MP3 file (-21 on a board without MP3) |
+| `WAV-PLAY` | ( c-addr u -- ior ) | play a WAV file |
+| `STREAM-STOP` | ( -- ) | stop it |
+| `STREAM-PLAYING?` | ( -- flag ) | is one playing? |
+| `STREAM-TIME` | ( -- ms total-ms ) | how far it has played, and how long it is |
+| `STREAM-SEEK` | ( ms -- ) | go to a time |
+| `STREAM-INFO` | ( -- rate channels kbps ) | the file's sample rate, channels and bit rate (a WAV's worked out from its format) |
+
+```forth
+S" /music/song.mp3" MP3-PLAY THROW
+BEGIN STREAM-PLAYING? WHILE STREAM-TIME DROP 1000 / . 500 MS REPEAT
+```
+
+The Music program (apps/media/music.fs) plays all four kinds of file,
+reading their titles and artists from ID3 tags, WAV `INFO` lists, MOD
+titles and MIDI text.
+
+### Videos
+
+AVI files with Motion-JPEG pictures and PCM sound play from the SD card:
+`VIDEO-FRAME`, called often, shows the frame that is due by the sound's
+clock and passes over the frames there was no time to draw, so the sound
+never waits. Frames larger than the box are drawn at 1/2, 1/4 or 1/8 of
+their size, centred. ffmpeg makes such a file from almost any video:
+
+```sh
+ffmpeg -i film.mp4 -vf "scale=320:-2,fps=15" -c:v mjpeg -q:v 5 -c:a pcm_s16le -ar 22050 -ac 1 film.avi
+```
+
+(on a Pico 1, `scale=240:-2,fps=12` keeps up better).
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `VIDEO-OPEN` | ( c-addr u -- ior ) | open an AVI file (closing any open one) |
+| `VIDEO-FRAME` | ( -- flag ) | keep the sound fed and show the frame due now; false once it has all played |
+| `VIDEO-CLOSE` | ( -- ) | stop and close it |
+| `VIDEO-INFO` | ( -- w h fps*100 frames ) | its size, frame rate (times 100) and number of frames |
+| `VIDEO-SOUND` | ( -- rate channels bits ) | its sound (0 0 0 if it has none) |
+| `VIDEO-TIME` | ( -- ms total-ms ) | how far it has played, and how long it is |
+| `VIDEO-SEEK` | ( ms -- ior ) | go to a time (needs the file's index; -21 without one) |
+| `VIDEO-PAUSE` | ( flag -- ) | hold it, or let it go on |
+| `VIDEO-BOX` | ( x y w h -- ) | the part of the screen it is shown in (the whole screen at first) |
+| `VIDEO-SHOWN` | ( -- frame ) | the number of the frame on the screen, -1 before the first |
+
+```forth
+S" /videos/film.avi" VIDEO-OPEN THROW  PAGE CURSOR-OFF
+BEGIN VIDEO-FRAME KEY? 0= AND WHILE REPEAT  VIDEO-CLOSE
 ```
 
 ## 5. Keyboard, power and hardware
@@ -248,15 +520,84 @@ S" T140 O4 L4 EEFG GFED CCDE E.D8D2" PLAY
 | `KEYBOARD?` `SD?` | ( -- flag ) | is the keyboard controller / an SD card present? |
 | `.KBD` | ( -- ) | how the conversation with the keyboard controller is going: whether it answers, its BIOS version, requests and reads made and refused, the quiet times before refused and accepted transfers, the present pace, timeouts, garbled answers, and the bus lines |
 | `CPU-TEMP` | ( -- n ) | chip temperature in tenths of a degree C |
-| `CPU-MHZ` | ( -- n ) | system clock |
-| `LCD-MHZ` | ( n -- ) | LCD SPI clock; the default is the panel's rated 62.5 MHz, which an RP2350 rounds down to 37.5 MHz. Many panels also work at 75 (`75 LCD-MHZ`) |
+| `CPU-MHZ` | ( -- n ) | system clock (`OPTION CPU-SPEED` sets it) |
+| `CPU-MHZ?` | ( n -- flag ) | can the processor be set to n MHz (48 to 250, and a speed its clock can make)? |
+| `LCD-MHZ` | ( n -- ) | LCD SPI clock; the default is the panel's rated 62.5 MHz, which an RP2350 at 150 MHz rounds down to 37.5 MHz. Many panels also work at 75 (`75 LCD-MHZ`); `OPTION LCD-SPEED` keeps one |
 | `LCD-KHZ@` | ( -- n ) | the LCD SPI clock actually in use |
+| `SCREEN-ON` | ( -- ) | count as a key press for `OPTION SCREEN-OFF`: light the screen again if it went dark, and start the minutes again (a slide show calls it; `VIDEO-FRAME` does it itself) |
+| `RAW-KEYS` | ( flag -- ) | true: Ctrl-C is a key (code 3) rather than a break, for a terminal program; Brk still breaks |
 | `REBOOT` | ( -- ) | restart CalcForth |
 | `BOOTSEL` | ( -- ) | restart into the USB boot loader to install firmware |
 
 `INKEY` returns the low 8 bits of the key code, so it can be compared with
 the `K-` constants directly. Function keys F1-F10, arrows and the editing keys
 all have codes; `Shift+Esc` is Brk.
+
+### Settings that are kept: OPTION
+
+As in MMBasic, `OPTION` sets something about the PicoCalc and keeps it
+across power-off: it is put into effect at once (the processor's speed at
+the next start) and again at every start-up. The options live in one 4 KB
+sector of the Pico's flash, the last one below the part kept for the SD-card
+UF2 loader (section 13); installing new firmware leaves them alone. The host
+build keeps them in the file `$CALCFORTH_OPTIONS`, or `~/.calcforth-options`.
+The Settings program (apps/settings) sets the same things from a menu.
+
+```forth
+OPTION LIST            \ every option: a * marks those changed
+OPTION CPU-SPEED 200   \ the processor at 200 MHz: CalcForth restarts
+OPTION FONT 0          \ small letters at the prompt from now on
+OPTION INK BRIGHT-YELLOW
+OPTION TZ Europe/London
+OPTION VOLUME DEFAULT  \ back to the standard value
+OPTION RESET           \ all of them back
+```
+
+| Option | Values | Standard | What it does |
+|---|---|---|---|
+| `CPU-SPEED` | 48-250 MHz | 125 (RP2040), 150 (RP2350) | the processor's clock, from the next start (MMBasic's `CPUSPEED` and its kHz, as in `OPTION CPUSPEED 200000`, work too) |
+| `LCD-SPEED` | 10-80 MHz, such as 62.5 | 62.5 | the screen's SPI clock (the hardware makes the nearest it can at or below this: `LCD-KHZ@` gives it) |
+| `FONT` | 0-2 | 1 | the console's font at start-up |
+| `INK` `PAPER` | 0-15, or a name | 15, 0 | the console's colours at start-up: `BLACK RED GREEN YELLOW BLUE MAGENTA CYAN LIGHT-GREY GREY BRIGHT-RED BRIGHT-GREEN BRIGHT-YELLOW BRIGHT-BLUE BRIGHT-MAGENTA BRIGHT-CYAN WHITE` (the palette of section 2); the two may not be the same |
+| `BACKLIGHT` | 16-255 | as the keyboard controller keeps it | the screen's brightness at start-up |
+| `KBD-BACKLIGHT` | 0-255 | as the keyboard controller keeps it | the keyboard's light |
+| `SCREEN-OFF` | 0-120 minutes | 0, never | turn the screen's light off after so long without a key; the next key lights it again, and does nothing else |
+| `STATUS-BAR` | ON or OFF | ON | the status line at start-up |
+| `VOLUME` | 0-100 | 60 | the loudness at start-up |
+| `BAUD` | 300-921600 | 115200 | the USB-C serial port's speed (MMBasic's `BAUDRATE` works too) |
+| `SERIAL` | ON or OFF | ON | copy the console to the USB-C serial port |
+| `USB` | ON or OFF | ON | copy the console to the Pico's own USB port |
+| `TZ` | a zone name or POSIX rule | none (UTC) | the time zone at start-up, as `TZ` takes it (section 9); `REBOOT` keeps the zone in use instead |
+
+Each takes `DEFAULT` (or `STANDARD`) for its standard value; flags also take
+`YES` `NO` `TRUE` `FALSE`. `OPTION name` on its own shows one. A value that
+is the standard one is not kept, so a later firmware's standard applies to
+it. Writing the flash takes a moment, during which the sound stops; it is
+written only when an option changes.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `OPTION` | ( "name" "value" -- ) | set an option, put it into effect and keep it; `OPTION LIST` shows them, `OPTION RESET` puts them all back (a parsing word for the prompt and for files, as MMBasic's is) |
+| `OPTION@` | ( c-addr u -- n ) | an option's value (flags as `TRUE` or `FALSE`, the backlights -1 if CalcForth leaves them alone), by name: `S" VOLUME" OPTION@` |
+| `OPTION!` | ( n c-addr u -- ) | set an option and put it into effect, without keeping it yet (for a settings program, which then calls `SAVE-OPTIONS` once) |
+| `OPTION$@` | ( c-addr u -- c-addr2 u2 ) | the text of an option that is text (`TZ`) |
+| `OPTION$!` | ( c-addr2 u2 c-addr u -- ) | set a text option |
+| `OPTION-DEFAULT` | ( c-addr u -- n ) | an option's standard value |
+| `SAVE-OPTIONS` | ( -- ) | keep the options in flash, if they have changed |
+
+**The processor's speed.** Faster runs Forth, the screen and decoding
+quicker and uses more battery; slower saves it. Above the standard speed
+CalcForth raises the core voltage a little (1.15 V above 133 MHz on the
+RP2040 and above 150 MHz on the RP2350, 1.20 V above 200 MHz). The
+peripheral clock follows the processor's, and the screen's and SD card's
+buses are set from it (the screen's comes as near 62.5 MHz as the new
+clock allows: `LCD-KHZ@` shows it); the Wi-Fi chip's bus is slowed to keep
+within its limits. Not every chip runs at the highest speeds: so that a
+speed a chip cannot manage does not leave the PicoCalc unable to start, the
+first part of each start at a changed speed runs under the watchdog. If it hangs or
+crashes, the PicoCalc starts again at the standard speed, says
+`CalcForth did not start at 250 MHz, so OPTION CPU-SPEED is back to the
+standard 125 MHz.`, and puts the option back.
 
 **GPIO and ADC** (for pins on the PicoCalc's expansion headers; take care not
 to drive pins that the PicoCalc itself uses):
@@ -295,6 +636,14 @@ Shell words parse their arguments from the input line:
 | `DF` | free and total space on the card |
 | `FILE-EXISTS?` ( c-addr u -- flag ) | does a file exist? |
 | `MOUNT` ( -- flag ), `UNMOUNT` ( -- ) | mount or release the card |
+
+**Compressed data**: `INFLATE` ( fileid1 fileid2 -- ior ) decompresses raw
+DEFLATE data (RFC 1951, as in ZIP files, EPUB books and PNG pictures) read
+from fileid1, from where it stands, writing the result to fileid2. When it
+ends, fileid1 is left just after the compressed data, so what follows it can
+be read. It needs about 40 KB of memory while it runs (from the heap, else
+the C heap); damaged data gives -331. The apps library's zip.fs uses it to
+read ZIP files.
 
 ### Reading a directory
 
@@ -402,6 +751,7 @@ so reads line up whatever the board's timing.
 | `TIME-IT` | ( i*x xt -- j*x ) | run xt and print how long it took |
 | `TZ` | ( c-addr u -- ) | time zone with daylight saving time: a zone name such as `S" America/New_York" TZ`, or a POSIX rule such as `S" EST5EDT,M3.2.0,M11.1.0" TZ` |
 | `TZ@` | ( -- c-addr u ) | the zone set by `TZ`, or an empty string |
+| `TZ-NAME` | ( n -- c-addr u ) | the n-th of the names `TZ` knows (from 0), or 0 0 past the last: for a list to choose from |
 | `TIMEZONE` | ( minutes -- ) | a fixed offset from UTC instead, e.g. `-300 TIMEZONE` |
 | `TIMEZONE@` | ( -- minutes ) | the offset in use now, daylight saving included |
 | `UTC-TIME&DATE` | ( -- sec min hour day month year ) | the time in UTC |
@@ -430,9 +780,10 @@ w (5 = last) of month m, at 02:00 unless `/time` says otherwise.
 
 The PicoCalc has no battery-backed clock: the time and zone are kept across
 `REBOOT` but must be set again after power-up. The Pico 2 W firmware sets the
-clock from the internet each time Wi-Fi connects (NTP, section 12), so
-`autoexec.fs` only needs the time zone, for example
-`S" America/New_York" TZ`.
+clock from the internet each time Wi-Fi connects (NTP, section 12), so only
+the time zone needs keeping: `OPTION TZ America/New_York` keeps it in flash
+for every start (section 5), as a line such as `S" America/New_York" TZ` in
+`autoexec.fs` also would.
 
 ## 10. Random numbers
 
@@ -478,6 +829,8 @@ Floating point: `F=` `F<>` `F>` `F0>` `FPICK` `FNIP` `FTUCK` `F2*` `F2/`
 `F.R` ( F: r ) ( width places -- ), `PI`, `DEG>RAD`, `RAD>DEG`.
 Structures: `WFIELD:` (16-bit field) beside the standard `FIELD:` and `CFIELD:`.
 Loops: `K` is the third loop index.
+Other: `NOOP` ( -- ) does nothing (a harmless action for a `DEFER` or a
+table of execution tokens).
 
 ## 12. Networking (Pico 2 W)
 
@@ -642,6 +995,61 @@ trust.
 | `TELNET-OFF` | ( -- ) | stop, disconnecting any client |
 | `TELNET-PASSWORD` | ( c-addr u -- ) | ask clients for this password (an empty string turns it off) |
 
+### SSH
+
+CalcForth can use other computers over SSH, encrypted, as the Terminal
+program does (apps/net/terminal.fs, with telnet and plain TCP as well). An
+SSH connection is a file id like a TCP connection: once a shell is open,
+`READ-FILE`, `WRITE-FILE`, `SOCKET-AVAILABLE`, `SOCKET-TIMEOUT` and
+`CLOSE-FILE` work on it, with what the shell shows and what is typed to it.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `SSH-OPEN` | ( c-addr u port -- fileid ior ) | connect and agree the keys; the server's host key is then known, the user not yet logged in |
+| `SSH-HOST-KEY` | ( fileid -- c-addr u ) | the server's host key: its type and SHA-256 fingerprint, as OpenSSH shows them (`ssh-ed25519 SHA256:jkL0...`) |
+| `SSH-LOGIN` | ( c-addr1 u1 c-addr2 u2 fileid -- ior ) | log in as user 2 with password 1: by password, or, if the server wants it, by keyboard-interactive with the password as each answer; -341 if refused (try again on the same connection) |
+| `SSH-SHELL` | ( cols rows c-addr u fileid -- ior ) | open a session with a pseudo-terminal of that size and type (`S" xterm"`), and a shell in it |
+| `SSH-RESIZE` | ( cols rows fileid -- ) | tell the shell the window's new size |
+
+What it speaks:
+
+- key exchange: curve25519-sha256 (and its @libssh.org name) and
+  ecdh-sha2-nistp256, with OpenSSH's strict key exchange (against the
+  Terrapin attack) when the server offers it; a new exchange the server
+  starts later is followed, with the same host key required;
+- host keys: ssh-ed25519, ecdsa-sha2-nistp256, rsa-sha2-512 and
+  rsa-sha2-256 (RSA keys of up to 8192 bits);
+- ciphers: aes128-gcm@openssh.com, aes256-gcm@openssh.com, aes128-ctr and
+  aes256-ctr, the last two with hmac-sha2-256 or hmac-sha2-256-etm@openssh.com;
+- logging in by password or keyboard-interactive (not by key).
+
+These are what OpenSSH, Dropbear and most other servers offer. **Checking the
+host key is the program's job**: SSH-OPEN gives the key, and a program should
+compare it with the one it has seen before for that server, to know that it
+is talking to the right computer. The Terminal program keeps the keys
+trusted in `apps/net/known_hosts` (a line each: the server, then the key) and
+asks before trusting a new one; a changed key stops it with a warning.
+
+```forth
+CREATE IN 512 ALLOT
+S" 10.0.0.5" 22 SSH-OPEN THROW VALUE SH
+SH SSH-HOST-KEY TYPE CR                        \ check it!
+S" my password" S" paul" SH SSH-LOGIN THROW
+53 26 S" xterm" SH SSH-SHELL THROW
+S\" uptime\r" SH WRITE-FILE THROW
+2000 MS  SH SOCKET-AVAILABLE 0 MAX 512 MIN IN SWAP SH READ-FILE THROW IN SWAP TYPE
+SH CLOSE-FILE THROW
+```
+
+A connection needs about 28 KB of RAM while it is open. The errors:
+
+| ior | Meaning |
+|---|---|
+| -340 | no key exchange, host key, cipher or MAC that both ends know |
+| -341 | the user name or password was refused |
+| -342 | the host key's signature did not check out, or the key changed in a new exchange |
+| -343 | the server broke the protocol, or a packet was damaged |
+
 ### Network errors
 
 | ior | Meaning |
@@ -661,6 +1069,7 @@ trust.
 | -322 | no Wi-Fi on this board |
 | -323 | connection closed |
 | -324 | port already in use |
+| -340 to -343 | SSH (above) |
 
 **Pins.** On a Pico 2 W, GP23, GP24, GP25 and GP29 belong to the wireless
 chip, so the `PIN-` words refuse them and `ADC@` refuses channel 3. The
@@ -678,9 +1087,28 @@ on-board LED is wired to the wireless chip; `LED` starts the radio to reach it.
 | Serial console | UART0: GP0 TX, GP1 RX |
 | Wi-Fi (Pico 2 W) | CYW43439 on the Pico module: GP23, GP24, GP25, GP29 |
 
-The CalcForth firmware is a normal UF2 image linked at the start of flash. It
-does not write to flash, so it works with the SD-card UF2 loader, which keeps
-the top of flash for itself.
+The CalcForth firmware is a normal UF2 image linked at the start of flash,
+so it can be installed by holding BOOTSEL and copying the UF2 file to the
+Pico, or from the SD card with the UF2 loader that PicoCalc SD cards carry.
+
+The only flash it writes is the 4 KB sector that keeps the `OPTION`
+settings, and only when an option changes. It keeps out of the UF2 loader's
+part of the flash:
+
+- On an RP2040 (Pico, Pico W) the loader keeps the top 16 KB of flash (half
+  of it for Bluetooth) and notes where the programs' part ends. CalcForth
+  puts its sector just below that point. Without the loader it still leaves
+  the top 16 KB alone, so the loader can be added later; on the 2 MB Pico
+  that is the sector at 2 MB - 20 KB.
+- On an RP2350 (Pico 2, Pico 2 W) the loader runs a program in a flash
+  partition of its own. CalcForth uses the last sector of whatever flash it
+  is running in, the partition or (without the loader) the whole flash, and
+  writes it through the boot ROM, which checks the partition's limits.
+
+Installing CalcForth again finds the options where they were. If other
+firmware has used that sector in between, CalcForth finds nothing it
+recognises there (the sector carries a check sum) and starts with the
+standard values. `OPTION RESET` puts them all back by hand.
 
 **If the keyboard stops answering.** The keyboard controller is an STM32
 running ClockworkPi's firmware ("BIOS"). If its I2C bus is disturbed, it can
@@ -700,6 +1128,44 @@ working meanwhile.
   `CURSOR-ON PAGE` at the end, and avoid printing while drawing: printing at
   the bottom of the screen scrolls the picture.
 - `INKEY` reads the keyboard without waiting, for games.
-- The host build (`make host`) runs the same Forth on a computer, with
-  `-s file.png` to save the simulated screen, which is a quick way to try
-  programs.
+- The host build (`make host`) runs the same Forth on a computer, which is a
+  quick way to try programs: see below.
+
+### The host build
+
+`make host` builds `build/host/calcforth`, the same Forth for Linux with
+64-bit cells (`make host32`: 32-bit cells, as on the PicoCalc, in
+`build/host32`; `make host-net`: with the network code, section 12 and the
+README). It keeps a copy of the PicoCalc's 320x320 screen in memory, draws
+the console, graphics, pictures and videos into it, and saves it as a PNG
+file when asked. Files are the computer's own, from the directory it was
+started in, so `apps/` and the examples can be used where they are.
+
+```sh
+build/host/calcforth                        # the prompt, with line editing
+build/host/calcforth -s shot.png prog.fs    # run a file, save the screen at the end
+build/host/calcforth -x -e "2 3 + ." file.fs  # run, then leave instead of waiting
+```
+
+| Option | Meaning |
+|---|---|
+| `-q` | no banner |
+| `-i` | edit lines as at a terminal even when standard input is not one |
+| `-x` | leave after the files and `-e` strings instead of reading standard input |
+| `-s file.png` | save the screen there on leaving, and as `file-0.png`, `file-1.png` ... each time the program gets the signal `SIGUSR1` (`kill -USR1 pid`) |
+| `-z n` | save the screen n times its size |
+| `-e "text"` | interpret the text; files and `-e` strings are taken in order |
+
+The environment variable `CALCFORTH_OPTIONS` names the file that keeps the
+`OPTION` settings (`~/.calcforth-options` without it), and setting
+`CALCFORTH_NO_PSRAM` makes it a board without PSRAM. Sound is made by the
+same engine as on the PicoCalc and at the same pace, but not played.
+
+The host build has four words of its own:
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `SCREENSHOT` name | ( -- ) | save the screen as a PNG file now |
+| `SYSTEM` | ( c-addr u -- n ) | run a shell command; n is its exit status |
+| `SOUND-RENDER` | ( addr frames -- ) | the sound engine's next frames into memory at once, as 16-bit left and right pairs at 44100 Hz (for testing sound programs) |
+| `LCD-BYTES` | ( -- n ) | how many bytes have been sent to the simulated screen so far (for measuring how much a program draws) |

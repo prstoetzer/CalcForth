@@ -12,6 +12,7 @@
 #include "forth.h"
 #include "hal.h"
 #include "gfx.h"
+#include "sound.h"
 
 static char song[1024];
 static int song_len, song_pos;
@@ -66,15 +67,20 @@ static uint32_t duration(int len, int dots) {
     return d;
 }
 
+/* a square wave: through the sample engine while it runs, else straight to the PWM */
+static void square(uint32_t freq, int v) {
+    if (!snd_tone(freq, v)) hal_tone(freq, freq, v);
+}
+
 static void start_note(uint32_t freq, uint32_t ms) {
     uint64_t now = hal_us();
     note_end = now + (uint64_t)ms * 1000;
     if (freq && vol) {
         sound_end = now + (uint64_t)ms * 1000 * (uint32_t)style / 8;
-        hal_tone(freq, freq, vol);
+        square(freq, vol);
         sounding = true;
     } else {
-        hal_tone(0, 0, 0);
+        square(0, 0);
         sounding = false;
     }
 }
@@ -133,13 +139,13 @@ void music_service(void) {
     if (!playing) return;
     uint64_t now = hal_us();
     if (sounding && now >= sound_end) {
-        hal_tone(0, 0, 0);
+        square(0, 0);
         sounding = false;
     }
     if (now >= note_end) {
         if (!next_event()) {
             playing = false;
-            hal_tone(0, 0, 0);
+            square(0, 0);
             sounding = false;
         }
     }
@@ -164,19 +170,19 @@ bool music_play(const char *mml, int len) {
 void music_stop(void) {
     playing = false;
     sounding = false;
-    hal_tone(0, 0, 0);
+    square(0, 0);
 }
 
 bool music_playing(void) { return playing; }
 
 void music_tone(int freq, int ms) {
     music_stop();
-    if (freq > 0 && volume_pct > 0) hal_tone((uint32_t)freq, (uint32_t)freq, volume_pct);
+    if (freq > 0 && volume_pct > 0) square((uint32_t)freq, volume_pct);
     uint64_t end = hal_us() + (uint64_t)(ms > 0 ? ms : 0) * 1000;
     while (hal_us() < end) {
         hal_poll();
         if (vm.break_flag) break;
         hal_delay_us(200);
     }
-    hal_tone(0, 0, 0);
+    square(0, 0);
 }

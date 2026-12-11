@@ -1,6 +1,7 @@
 \ net.fs -- a menu of the programs that use the Internet: the weather,
-\ news, stock prices, Wikipedia, a web browser for text and a Gopher
-\ client, and the radio programs that fetch spots and space weather.
+\ news, stock prices, Wikipedia, a web browser for text, a Gopher client
+\ and a terminal (telnet and SSH), and the radio programs that fetch spots
+\ and space weather.
 \ They need a Pico 2 W with Wi-Fi (set it up once with WIFI-SETUP at the
 \ prompt); without it they show what they last fetched.
 \   INCLUDE apps/net/net.fs   then   NET
@@ -28,6 +29,7 @@ CREATE NET-MENU
   ," net/wiki" ," Wikipedia" ," find and read articles"
   ," net/browser" ," Web browser" ," pages as text, links by number"
   ," net/gopher" ," Gopher" ," menus and text, the old way"
+  ," net/terminal" ," Terminal" ," telnet and SSH to other computers"
   ," world/quakes" ," Earthquakes" ," the latest, on a map"
   ," " ," Amateur radio" ," "
   ," radio/spacewx" ," Space weather" ," flux, Kp, X-rays, solar wind"

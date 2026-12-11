@@ -84,7 +84,7 @@ DECIMAL
   S" Your station:" HEAD-ROW
   S" Power at the antenna" S" W" 4 SIG IN-ROW
   S" Antenna gain" S" dBi" 2 DEC IN-ROW
-  S" Frequency" S" Hz" 6 SIG IN-ROW
+  S" Frequency" 6 RF-ROW
   S" Mode" ['] MODE-NAME 5 CHOICE-ROW
   S" Time transmitting" S" %" 1 DEC IN-ROW
   S" Ground reflection" ['] GROUND-NAME 2 CHOICE-ROW

@@ -31,8 +31,9 @@ FVALUES WL      \ the wavelength in free space, metres
 
 : ANT-HELP ( -- )
   S" Wire antennas" TEXT-PAGE
-  S" Type the frequency, or a dipole's total length to" PAGE-LINE
-  S" find the frequency it is cut for." PAGE-LINE  S" " PAGE-LINE
+  S" Type the frequency in MHz (or 7125k, say), or a" PAGE-LINE
+  S" dipole's total length to find the frequency it is" PAGE-LINE
+  S" cut for." PAGE-LINE  S" " PAGE-LINE
   S" K shortens a wire from its length in free space," PAGE-LINE
   S" for the end effect: 0.95 gives the usual 468 / f" PAGE-LINE
   S" feet for a half wave (f in MHz), 234 / f for a" PAGE-LINE
@@ -50,7 +51,7 @@ FVALUES WL      \ the wavelength in free space, metres
 : ANTENNA-SHEET ( -- )   \ set up the sheet
   S" Wire antennas" NEW-SHEET
   S" The frequency, or a dipole's length:" HEAD-ROW
-  S" Frequency" S" Hz" 7 SIG IN-ROW
+  S" Frequency" 7 RF-ROW
   S" Wavelength" LENGTH-OUT
   S" K, for the end effect" S" " 3 PLAIN IN-ROW
   GAP-ROW

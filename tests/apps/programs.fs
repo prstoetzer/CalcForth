@@ -36,7 +36,8 @@ SMD-SHEET
 0 S" 000" CODE-VALUE S" 000 is no ohms" CHECK  0E0 1E-12 S" 000" CHECK-NEAR
 2 S" xyz" CODE-VALUE 0= S" xyz is no code" CHECK
 \ A value as the sheet gives its codes
-: CODES ( part -- ) ( F: value -- )  S-PART CHOICE!  0 CODE$ C!  S-IN TYPE-VALUE  SMD-WORK ;
+\ (the part chosen first, as with Left and Right: a new part starts the value afresh)
+: CODES ( part -- ) ( F: value -- )  S-PART CHOICE!  0 CODE$ C!  SMD-WORK  S-IN TYPE-VALUE  SMD-WORK ;
 0 4750E0 CODES  B3 COUNT S" ~482" S" 3-digit code, near" CHECK$
   B4 COUNT S" 4751" S" 4-digit code" CHECK$  BE COUNT S" 66B" S" EIA-96 code" CHECK$
   S-E12 VAL 4700E0 1E-6 S" nearest E12" CHECK-NEAR
@@ -48,6 +49,8 @@ SMD-SHEET
 1 4.7E-12 CODES  B3 COUNT S" 4R7" S" 4.7 pF: 4R7" CHECK$  BE COUNT S" S0" S" 4.7 pF: S0" CHECK$
 1 0.5E-12 CODES  BE COUNT S" f9" S" 0.5 pF: f9" CHECK$
 2 4.7E-9 CODES  B3 COUNT S" 4N7" S" 4.7 nH: 4N7" CHECK$
+0 S-PART CHOICE! SMD-WORK  1 S-PART CHOICE! SMD-WORK
+S-IN VAL 4.7E-9 1E-15 S" a capacitor's value starts at 4.7 nF" CHECK-NEAR
 -SMD-
 
 \ ---------------------------------------------------------------- the 555 timer
@@ -80,6 +83,10 @@ INCLUDE apps/tools/units.fs
 S" 5 9 /" VALUE? S" RPN value" CHECK  5E0 9E0 F/ 1E-12 S" 5 9 /" CHECK-NEAR
 S" 4k7" VALUE? S" 4k7" CHECK  4700E0 1E-9 S" 4k7 is 4700" CHECK-NEAR
 S" foo" VALUE? 0= S" foo is no value" CHECK
+\ A radio frequency: a plain number in MHz unless it is big, a prefix as it says
+S" 14.2" RF>F S" RF 14.2" CHECK  14.2E6 1E-3 S" 14.2 is MHz" CHECK-NEAR
+S" 7125k" RF>F S" RF 7125k" CHECK  7.125E6 1E-3 S" 7125k" CHECK-NEAR
+S" 14200000" RF>F S" RF in Hz" CHECK  14.2E6 1E-3 S" 14200000 is Hz" CHECK-NEAR
 -UNITS-
 
 \ ---------------------------------------------------------------- dates
@@ -220,6 +227,19 @@ INCLUDE apps/world/stars.fs
 POINTS$ S" N NE E SE S SW W NW " S" points of the compass" CHECK$
 243E0 COMPASS$ S" SW" S" 243 degrees" CHECK$  350E0 COMPASS$ S" N" S" 350 degrees" CHECK$
 -STARS-
+
+\ ---------------------------------------------------------------- the almanac
+
+MARKER -ALMANAC-
+INCLUDE apps/world/almanac.fs
+\ The Moon's lit part, from 1 December 2026: dark at the new moon, all lit
+\ at the full moon, and about half lit halfway between them
+FVALUES NEW-JD FULL-JD
+2461375.5E0 FALSE TURN TO NEW-JD   NEW-JD TRUE TURN TO FULL-JD
+NEW-JD LIT% 1E0 F< S" lit at the new moon" CHECK
+FULL-JD LIT% 99E0 F> S" lit at the full moon" CHECK
+NEW-JD FULL-JD F+ F2/ LIT% 50E0 8E0 S" lit at the first quarter" CHECK-NEAR
+-ALMANAC-
 
 \ ---------------------------------------------------------------- FreeCell
 
@@ -365,6 +385,42 @@ S" ztest.z5" RUN-STORY QUIT-CODE = S" version 5: save and restore ran" CHECK
 S\" Save gave 1\n> Taken.\n> Save gave 2\n> You carry: \n" HEARD? S" version 5: restore gave 2" CHECK
 S" nothing.z5" RUN-STORY 0<> S" a story that is not there" CHECK
 -ZMACHINE-
+
+\ ---------------------------------------------------------------- gopher
+
+MARKER -GOPHER-
+INCLUDE apps/net/gopher.fs
+\ A menu (written where the program keeps the menus it fetches): an item too
+\ long for a line takes two, broken at a space; one without spaces is cut
+MAX-ITEMS CELLS ALLOCATE DROP TO ITEMS  MAX-LINES 4 * ALLOCATE DROP TO LINES
+MAX-ITEMS 2* ALLOCATE DROP TO FIRSTS
+CREATE TAB-LN 120 ALLOT
+: ITEM, ( c-addr u fid -- )   \ a line, with ~ for each tab
+  >R TUCK TAB-LN SWAP MOVE
+  DUP 0 ?DO TAB-LN I + C@ [CHAR] ~ = IF 9 TAB-LN I + C! THEN LOOP
+  TAB-LN SWAP R> WRITE-LINE DROP ;
+MENU-NAME W/O CREATE-FILE DROP
+S" iShort~x~h~70" 2 PICK ITEM,
+S" 1A rather long menu item that will not fit on one line of the screen~/s~h~70" 2 PICK ITEM,
+S" i==================================================================~x~h~70" 2 PICK ITEM,
+S" ." 2 PICK ITEM,  CLOSE-FILE DROP
+INDEX-MENU INDEX-LINES
+#ITEMS 3 = S" gopher: three items" CHECK  #LINES 5 = S" gopher: five lines" CHECK
+1 FIRST-LINE 1 = S" gopher: the long item starts on line 1" CHECK  1 LAST-LINE 2 = S" ... and ends on 2" CHECK
+1 LINE-PIECE 48 = SWAP 0= AND S" gopher: broken at the last space" CHECK
+2 LINE-PIECE 18 = SWAP 49 = AND S" gopher: the rest" CHECK
+3 LINE-PIECE 49 = SWAP 0= AND S" gopher: no space: cut at the width" CHECK
+4 LINE-PIECE 17 = SWAP 49 = AND S" gopher: the rest of it" CHECK
+CLOSE-MENU  MENU-NAME DELETE-FILE DROP
+\ A text's closing full stop is taken off; a full stop at the end of a sentence is not
+: TEXT, ( c-addr u -- )  TEXT-NAME W/O CREATE-FILE DROP >R R@ WRITE-FILE DROP R> CLOSE-FILE DROP ;
+: TEXT-SIZE ( -- n )  TEXT-NAME R/O OPEN-FILE DROP DUP FILE-SIZE DROP D>S SWAP CLOSE-FILE DROP ;
+S\" Hello\r\n.\r\n" TEXT, TEXT-NAME END-DOT TEXT-SIZE 7 = S" gopher: the full stop line off" CHECK
+S\" The end.\r\n" TEXT, TEXT-NAME END-DOT TEXT-SIZE 10 = S" gopher: a sentence's full stop kept" CHECK
+S\" .\n" TEXT, TEXT-NAME END-DOT TEXT-SIZE 0= S" gopher: a text of only the full stop" CHECK
+TEXT-NAME DELETE-FILE DROP
+FIRSTS FREE DROP LINES FREE DROP ITEMS FREE DROP
+-GOPHER-
 
 \ ---------------------------------------------------------------- summary
 

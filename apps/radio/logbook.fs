@@ -406,6 +406,7 @@ CREATE AF-BUF 66 ALLOT
   BEGIN
     DRAW-TOP DRAW-FORM 9 23 CLEAR-ROWS  BLACK TEXT-BG ! GRAY COLOR
     0 9 S" Date  UTC   Call              Band   Mode" AT-TEXT
+    #QSOS 0= IF 0 11 S" The log is empty." AT-TEXT THEN
     S" Up/Down, Del deletes the QSO, Esc back" KEY-BAR
     10 TO LIST-ROW  14 TO LIST-ROWS  0 TO LIST-TOP
     #QSOS cur ['] LIST-QSO LIST-PICK  SWAP TO cur

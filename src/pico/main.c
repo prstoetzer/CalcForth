@@ -12,6 +12,7 @@
 #include "console.h"
 #include "lcd.h"
 #include "picocalc.h"
+#include "options.h"
 
 void forth_init(void);
 bool forth_load_core(void);
@@ -19,6 +20,8 @@ cell forth_eval_protected(const char *s);
 void pico_hal_init(void);
 void sys_seed_random(uint32_t s);
 extern char __scratch_x_start__, __scratch_x_end__, __HeapLimit;
+void pico_options_early(void);
+void pico_options_started(void);
 #ifdef CALCFORTH_NET
 void net_boot(void);
 #endif
@@ -61,6 +64,7 @@ static void banner(bool psram) {
         forth_puts("PicoCalc off and on.  .KBD shows more.");
         forth_cr();
     }
+    options_boot(2); /* lights, sound and serial ports, now the keyboard controller answers */
     forth_puts("Type HELP for a quick tour.");
     forth_cr();
 }
@@ -88,12 +92,15 @@ static void autoexec(void) {
 int main(void) {
     /* boot loaders may hand over with interrupts masked */
     __asm volatile("cpsie i" ::: "memory");
+    pico_options_early(); /* OPTION CPU-SPEED: before anything works out its timing from the clock */
     stdio_init_all();
+    options_boot(0); /* the saved time zone (REBOOT's, if any, replaces it next) */
     pico_hal_init();
     serial_init();
     lcd_init();
     io_init();
     con_init();
+    options_boot(1); /* the screen's options */
     sd_pins_init();
     kbd_init();
     audio_init();
@@ -107,13 +114,15 @@ int main(void) {
     if (&__scratch_x_end__ == &__scratch_x_start__) stack_floor = (uintptr_t)&__HeapLimit;
 #endif
     vm.cstack_limit = (uint8_t *)(stack_floor + 768);
+    bool core_ok = forth_load_core(); /* first, so the banner counts what is really free */
     banner(psram);
-    if (!forth_load_core()) forth_puts("core.fs failed to load\n");
+    if (!core_ok) forth_puts("core.fs failed to load\n");
     sys_seed_random((uint32_t)time_us_64() ^ ((uint32_t)hal_adc_read(4) << 16));
     fault_init();
 #ifdef CALCFORTH_NET
     net_boot(); /* join the network saved by WIFI-SETUP, in the background */
 #endif
+    pico_options_started(); /* the processor's speed has worked */
     autoexec();
     quit_loop();
 }

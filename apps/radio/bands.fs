@@ -185,7 +185,7 @@ FVALUES X0 XS
   APP-SCREEN  LOAD-CLASS  -1 TO MARK  0 {: cur :}
   BEGIN
     BLACK FILL-SCREEN  S" Band plan (US)" TITLE-BAR
-    LIGHT-GRAY COLOR  0 1 S" Band    From - to                       Who may use it" AT-TEXT
+    LIGHT-GRAY COLOR  0 1 S" Band    From - to                     Who may use it" AT-TEXT
     GRAY COLOR 0 21 <$ S" Your class: " $+ MY-CLASS CLASS$ $+ S"  (C changes it)" $+ $> AT-TEXT
     S" Enter chart, F frequency, C class, F1 help, Esc" KEY-BAR
     2 TO LIST-ROW 18 TO LIST-ROWS

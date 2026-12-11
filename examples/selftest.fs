@@ -1,9 +1,10 @@
 \ selftest.fs -- CalcForth's self-test.  INCLUDE selftest.fs
 \
 \ Exercises every word of the system that can be checked without help:
-\ the Forth-2012 word sets, the PicoCalc's screen, sound, keyboard
-\ controller, PSRAM, clock, files and blocks, and on the Pico 2 W the
-\ network.  It takes a minute or two (longer with Wi-Fi), puts back
+\ the Forth-2012 word sets, the PicoCalc's screen and its terminal modes,
+\ graphics and pictures, sound, notes, MOD and MIDI songs and sound files,
+\ keyboard controller, PSRAM, settings, clock, files and blocks, and on
+\ the Pico 2 W the network.  It takes a minute or two (longer with Wi-Fi), puts back
 \ whatever it changes, and ends with a summary and the lines that failed.
 \
 \ Before loading it you can set:
@@ -446,6 +447,14 @@ T{ K-F2 K-F3 K-F4 K-F5 K-F6 K-F7 K-F8 K-F9 -> $82 $83 $84 $85 $86 $87 $88 $89 }T
 T{ K-SHIFT-MASK K-CTRL-MASK K-ALT-MASK K-F12 KEY-DOWN? -> $100 $200 $400 FALSE }T
 T{ SCREEN-WIDTH SCREEN-HEIGHT -> 320 320 }T
 T{ FALSE DISPLAY TRUE DISPLAY -> }T
+T{ STATUS-OFF STATUS? STATUS-ON STATUS? CURSOR-TICK -> FALSE TRUE }T
+T{ 1 TERMINAL-MODE TERMINAL-MODE@ 2 TERMINAL-MODE TERMINAL-MODE@ 0 TERMINAL-MODE TERMINAL-MODE@ -> 1 2 0 }T
+T{ 4 ' TERMINAL-MODE CATCH NIP TERMINAL-MODE@ -> -11 0 }T
+: ST-KEYSEQ ( mode key -- c-addr u ) SWAP TERMINAL-MODE TERMINAL-KEY 0 TERMINAL-MODE ;
+T{ 1 K-UP ST-KEYSEQ S\" \e[A" COMPARE 2 K-UP ST-KEYSEQ S\" \eA" COMPARE 1 65 ST-KEYSEQ S" A" COMPARE -> 0 0 0 }T
+: ST-REPLY ( -- c-addr u ) 1 TERMINAL-MODE S\" \e[5n" TYPE TERMINAL-REPLY 0 TERMINAL-MODE ;
+T{ ST-REPLY S\" \e[0n" COMPARE TERMINAL-REPLY NIP -> 0 0 }T
+T{ TRUE RAW-KEYS FALSE RAW-KEYS -> }T
 
 \ ---------------------------------------------------------------- graphics
 S" graphics" ST-GROUP
@@ -472,6 +481,10 @@ $F800 ST-IMG W!  $07E0 ST-IMG 2 + W!  $001F ST-IMG 4 + W!  $FFFF ST-IMG 6 + W!
 T{ ST-IMG 10 290 2 2 BLIT 10 290 PIXEL@ 11 290 PIXEL@ 10 291 PIXEL@ 11 291 PIXEL@ -> RED GREEN BLUE WHITE }T
 T{ WHITE COLOR 200 290 S" Hi" GTEXT 200 290 16 16 WHITE ST-COUNT 0> -> TRUE }T
 T{ 260 290 S" Hi" BLUE GTEXT-BG 260 290 12 16 BLUE ST-COUNT 0> -> TRUE }T
+T{ ST-CLEAR RED COLOR 10 10 4 4 FILL-RECT PAD 9 10 4 4 READ-RECT PAD W@ PAD 2 + W@ -> BLACK RED }T
+T{ ST-CLEAR WHITE COLOR 100 100 40 40 RECT YELLOW COLOR 120 120 FLOOD 120 120 PIXEL@ 101 101 PIXEL@ 150 150 PIXEL@ 100 120 PIXEL@ -> YELLOW YELLOW BLACK WHITE }T
+T{ ST-CLEAR 0 0 50 50 FLOOD-BOX GREEN COLOR 10 10 FLOOD 10 10 PIXEL@ 60 60 PIXEL@ 0 0 320 320 FLOOD-BOX -> GREEN BLACK }T
+T{ PAD 16 ERASE PAD 16 JPEG-SIZE PAD 16 10 10 JPEG-DRAW -> 0 0 -331 -331 }T
 T{ ST-COLOR COLOR PAGE COLOR@ -> ST-COLOR }T
 ST-HOST? [IF]
    T{ LCD-BYTES 0> S" st-shot.png" FILE-EXISTS? -> TRUE FALSE }T
@@ -494,6 +507,38 @@ T{ 440 SOUND 50 MS QUIET BEEP -> }T
    TICKS BEGIN PLAYING? 0= OVER TICKS SWAP - 3000 > OR UNTIL DROP
    PLAYING? 0= AND ;
 T{ ST-PLAYED -> TRUE }T
+T{ SOUND-RATE 44000 44200 WITHIN -> TRUE }T
+T{ 60 100 0 NOTE-ON DUP VOICE-NOTE SWAP DUP VOICE-LEVEL 0 256 WITHIN SWAP NOTE-OFF -> 60 TRUE }T
+T{ 64 100 2 NOTE-ON 0< 36 120 8 NOTE-ON 0< 60 100 9 NOTE-ON NOTES-OFF -> FALSE FALSE -1 }T
+T{ SOUND-LEVEL 0 256 WITHIN SWAP 0 256 WITHIN TRUE SOUND-PAUSE FALSE SOUND-PAUSE -> TRUE TRUE }T
+\ a MOD made here: four channels, orders 0 1, one looped sample of 32 bytes
+1084 2048 + 32 + CONSTANT ST-MOD#
+CREATE ST-MOD ST-MOD# ALLOT
+: ST-BE! ( n addr -- ) OVER 8 RSHIFT OVER C! 1+ C! ;
+: ST-MAKE-MOD ( -- )
+   ST-MOD ST-MOD# ERASE  S" self-test" ST-MOD SWAP MOVE
+   16 ST-MOD 42 + ST-BE!  64 ST-MOD 45 + C!  16 ST-MOD 48 + ST-BE!          \ sample 1: 16 words, looped
+   31 1 DO 1 ST-MOD 48 + I 30 * + ST-BE! LOOP
+   2 ST-MOD 950 + C!  1 ST-MOD 953 + C!  S" M.K." ST-MOD 1080 + SWAP MOVE  \ orders 0 1
+   $01 ST-MOD 1084 + C!  $AC ST-MOD 1085 + C!  $10 ST-MOD 1086 + C!          \ C-2, sample 1
+   $01 ST-MOD 2108 + C!  $AC ST-MOD 2109 + C!  $10 ST-MOD 2110 + C!
+   32 0 DO I 8 AND IF 60 ELSE -60 THEN ST-MOD 3132 + I + C! LOOP ;
+ST-MAKE-MOD
+T{ ST-MOD ST-MOD# MOD-PLAY MOD-PLAYING? MOD-INFO MOD-SAMPLES -> 0 TRUE 2 4 31 }T
+T{ 0 MOD-PATTERN 1 MOD-PATTERN 0 0 0 MOD-CELL 0 1 0 MOD-CELL -> 0 1 $01AC1000 0 }T
+T{ 1 MOD-JUMP 30 MS MOD-POSITION DROP -> 1 }T
+T{ TRUE MOD-LOOP MOD-STOP MOD-PLAYING? FALSE MOD-LOOP -> FALSE }T
+T{ PAD 100 ERASE PAD 100 MOD-PLAY -> -330 }T
+\ a MIDI file made here: middle C for a second (two beats at 120 a minute)
+CREATE ST-MIDI
+   CHAR M C, CHAR T C, CHAR h C, CHAR d C,  0 C, 0 C, 0 C, 6 C,  0 C, 0 C,  0 C, 1 C,  1 C, $E0 C,
+   CHAR M C, CHAR T C, CHAR r C, CHAR k C,  0 C, 0 C, 0 C, 13 C,
+   0 C, $90 C, 60 C, 100 C,  $87 C, $40 C, $80 C, 60 C, 0 C,  0 C, $FF C, $2F C, 0 C,
+HERE ST-MIDI - CONSTANT ST-MIDI#  ALIGN
+T{ ST-MIDI ST-MIDI# MIDI-PLAY MIDI-PLAYING? MIDI-TIME NIP -> 0 TRUE 1000 }T
+T{ 500 MIDI-SEEK 20 MS MIDI-TIME DROP 480 800 WITHIN -> TRUE }T
+T{ TRUE MIDI-LOOP FALSE MIDI-LOOP MIDI-STOP MIDI-PLAYING? -> FALSE }T
+T{ PAD 100 ERASE PAD 100 MIDI-PLAY QUIET -> -330 }T
 ST-ASKING @ [IF]
    S" Did you hear a tone, a beep and a short tune?" ST-YES? S" the sound works" ST-CHECK
 [THEN]
@@ -529,6 +574,25 @@ ST-GPIO [IF]
    S" PIN-INPUT PIN-OUTPUT PIN-PULLUP PIN-PULLDOWN PIN! PIN@: TRUE CONSTANT ST-GPIO tries GP4, GP5, GP28" ST-SKIP
 [THEN]
 
+\ ---------------------------------------------------------------- settings
+S" settings (OPTION)" ST-GROUP
+VOLUME@ CONSTANT ST-LIVEVOL  S" VOLUME" OPTION@ CONSTANT ST-OPTVOL
+T{ ST-OPTVOL 0 101 WITHIN S" VOLUME" OPTION-DEFAULT S" volume" OPTION@ ST-OPTVOL = -> TRUE 60 TRUE }T
+T{ 42 S" VOLUME" OPTION! S" VOLUME" OPTION@ VOLUME@ ST-OPTVOL S" VOLUME" OPTION! ST-LIVEVOL VOLUME -> 42 42 }T
+: ST-OPT-ERRORS ( -- n1 n2 )   \ a value out of range; an option that is not there
+   101 S" VOLUME" ['] OPTION! CATCH >R 2DROP DROP R>  S" NO-SUCH" ['] OPTION@ CATCH >R 2DROP R> ;
+T{ ST-OPT-ERRORS -> -11 -12 }T
+T{ S" TZ" OPTION$@ NIP 0 64 WITHIN -> TRUE }T
+: ST-TZ-SAME? ( -- flag ) TZ@ S" TZ" OPTION$@ COMPARE 0= ;   \ is the zone in use the option's?
+ST-TZ-SAME? [IF]
+   T{ S" TZ" OPTION$@ S" TZ" OPTION$! ST-TZ-SAME? -> TRUE }T
+[ELSE]
+   S" OPTION$!: the time zone in use is not OPTION TZ's, so it is left alone" ST-SKIP
+[THEN]
+T{ SAVE-OPTIONS S" OPTION VOLUME" ' EVALUATE ST-PRINTS -> TRUE }T   \ unchanged, so nothing is written
+T{ 125 CPU-MHZ? 1000 CPU-MHZ? 47 CPU-MHZ? -> TRUE FALSE FALSE }T
+T{ SCREEN-ON 0 TZ-NAME NIP 0> 1000 TZ-NAME -> TRUE 0 0 }T
+
 \ ---------------------------------------------------------------- PSRAM
 S" PSRAM" ST-GROUP
 VARIABLE ST-PA  VARIABLE ST-PB
@@ -544,6 +608,7 @@ PSRAM-SIZE [IF]
    T{ S" CalcForth" 1000 SWAP >PSRAM 1000 PAD 9 PSRAM> PAD 9 S" CalcForth" COMPARE -> 0 }T
    T{ ST-PSRAM-BIG PSRAM-SIZE ' PSRAM@ CATCH NIP -> TRUE -9 }T
    T{ ' .PSRAM ST-PRINTS -> TRUE }T
+   T{ ST-CLEAR RED COLOR 10 10 8 8 FILL-RECT 2000000 10 10 8 8 SCREEN>PSRAM ST-CLEAR 2000000 50 50 8 8 PSRAM>SCREEN 53 53 PIXEL@ 10 10 PIXEL@ PAGE -> RED BLACK }T
 [ELSE]
    T{ 0 ' PSRAM@ CATCH NIP ' .PSRAM ST-PRINTS -> -21 TRUE }T
    S" PSRAM words: no PSRAM was found at start-up (.PSRAM above says why)" ST-SKIP
@@ -652,6 +717,40 @@ T{ ST-DID DIR-CLOSE ST-DID DIR-CLOSE 0<> -> 0 TRUE }T
 T{ S" MKDIR st-sub" EVALUATE ST-DIRS S" RMDIR st-sub" EVALUATE -> 1 1 }T
 T{ S" no-such-dir" DIR-OPEN NIP 0<> -> TRUE }T
 
+S" pictures, sound files and compressed data" ST-GROUP
+T{ ST-CLEAR RED COLOR 0 0 8 4 FILL-RECT BLUE COLOR 8 0 8 4 FILL-RECT 0 0 16 4 S" st-pic.bmp" SAVE-BMP -> 0 }T
+T{ S" st-pic.bmp" IMAGE-SIZE S" st-inc.fs" IMAGE-SIZE NIP NIP -> 16 4 0 -331 }T
+T{ ST-CLEAR S" st-pic.bmp" 100 100 16 4 IMAGE-DRAW 101 101 PIXEL@ 110 101 PIXEL@ -> 0 RED BLUE }T
+T{ ST-CLEAR 8 0 8 4 IMAGE-PART S" st-pic.bmp" 100 100 8 4 IMAGE-DRAW 101 101 PIXEL@ -> 0 BLUE }T
+T{ ST-CLEAR S" st-pic.bmp" DELETE-FILE -> 0 }T
+\ INFLATE: one stored DEFLATE block holding "hello"
+CREATE ST-Z  1 C, 5 C, 0 C, $FA C, $FF C, CHAR h C, CHAR e C, CHAR l C, CHAR l C, CHAR o C,  ALIGN
+: ST-INFLATE ( -- ior )
+   S" st-z.bin" W/O BIN CREATE-FILE THROW >R  ST-Z 10 R@ WRITE-FILE THROW  R> CLOSE-FILE THROW
+   S" st-z.bin" R/O BIN OPEN-FILE THROW >R  S" st-y.txt" W/O BIN CREATE-FILE THROW >R
+   2R@ INFLATE  R> CLOSE-FILE THROW  R> CLOSE-FILE THROW ;
+: ST-READ-Y ( -- c-addr u )
+   S" st-y.txt" R/O OPEN-FILE THROW >R  PAD 20 R@ READ-FILE THROW  R> CLOSE-FILE THROW  PAD SWAP ;
+T{ ST-INFLATE ST-READ-Y S" hello" COMPARE -> 0 0 }T
+T{ S" st-z.bin" DELETE-FILE S" st-y.txt" DELETE-FILE -> 0 0 }T
+\ a WAV file written here: half a second of 8-bit sound at 8000 Hz
+: ST-W32 ( n fid -- ) SWAP PAD L! PAD 4 ROT WRITE-FILE THROW ;
+: ST-W16 ( n fid -- ) SWAP PAD W! PAD 2 ROT WRITE-FILE THROW ;
+0 VALUE ST-WF
+: ST-WAV ( -- )
+   S" st-tone.wav" W/O BIN CREATE-FILE THROW TO ST-WF
+   S" RIFF" ST-WF WRITE-FILE THROW  4036 ST-WF ST-W32  S" WAVEfmt " ST-WF WRITE-FILE THROW
+   16 ST-WF ST-W32  1 ST-WF ST-W16  1 ST-WF ST-W16  8000 ST-WF ST-W32  8000 ST-WF ST-W32
+   1 ST-WF ST-W16  8 ST-WF ST-W16  S" data" ST-WF WRITE-FILE THROW  4000 ST-WF ST-W32
+   4000 0 DO I 8 AND IF 160 ELSE 96 THEN PAD C! PAD 1 ST-WF WRITE-FILE THROW LOOP
+   ST-WF CLOSE-FILE THROW ;
+ST-WAV
+T{ S" st-tone.wav" WAV-PLAY STREAM-PLAYING? STREAM-INFO DROP STREAM-TIME NIP -> 0 TRUE 8000 1 500 }T
+T{ 250 STREAM-SEEK STREAM-TIME DROP 240 500 WITHIN STREAM-STOP STREAM-PLAYING? -> TRUE FALSE }T
+T{ S" st-tone.wav" MP3-PLAY 0<> S" st-inc.fs" WAV-PLAY 0<> S" no-such.wav" WAV-PLAY 0<> QUIET -> TRUE TRUE TRUE }T
+T{ S" st-tone.wav" VIDEO-OPEN 0<> VIDEO-SHOWN VIDEO-CLOSE S" st-tone.wav" DELETE-FILE -> TRUE -1 0 }T
+S" VIDEO-FRAME VIDEO-INFO VIDEO-SEEK and the rest: need a video file (tests/apps/media.fs checks them)" ST-SKIP
+
 S" blocks" ST-GROUP
 T{ S" USE st.fb" EVALUATE 1 BLOCK 1024 BLANK S" BLK @ TO ST-BLKB 7 TO ST-BLKV" 1 BLOCK SWAP MOVE UPDATE FLUSH -> }T
 T{ 1 LOAD ST-BLKV ST-BLKB BLK @ -> 7 1 0 }T
@@ -740,10 +839,12 @@ T{ ' WIFI-SCAN ST-PRINTS -> TRUE }T
    #SKIP @ 0 .R ."  skipped" CR
    #FAIL @ IF ." Failed:" CR ST-LOG ST-LOG# @ TYPE THEN
    ." Not run (they restart, stop or switch off the PicoCalc, change the"
-   CR ." display clock, close the SD card, need the screen editor, or change"
-   CR ." the saved network settings): REBOOT BOOTSEL POWER-OFF BYE QUIT LCD-MHZ"
-   CR ." MOUNT UNMOUNT EDIT ED EDIT-FILE" ST-NET? IF ."  WIFI-SETUP WIFI-CONNECT"
+   CR ." display clock, close the SD card, need the screen editor, write the"
+   CR ." flash, or change the saved network settings): REBOOT BOOTSEL POWER-OFF"
+   CR ." BYE QUIT LCD-MHZ MOUNT UNMOUNT EDIT ED EDIT-FILE, OPTION with a value"
+   CR ." and OPTION RESET" ST-NET? IF ."  WIFI-SETUP WIFI-CONNECT"
    CR ." WIFI-JOIN WIFI-DISCONNECT WIFI-OFF WIFI-FORGET WIFI-COUNTRY"
-   CR ." WIFI-HOSTNAME TLS-CA TLS-CA-OFF" THEN CR ;
+   CR ." WIFI-HOSTNAME TLS-CA TLS-CA-OFF; and the SSH words, which need an SSH"
+   CR ." server (tests/net checks them)" THEN CR ;
 ST-SUMMARY
 -SELFTEST

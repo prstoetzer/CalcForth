@@ -1,6 +1,6 @@
 # Programming the PicoCalc in Forth
 
-A tutorial for [CalcForth](../../README.md) 1.2.4 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
+A tutorial for [CalcForth](../../README.md) 1.2.5 on the ClockworkPi PicoCalc: the Forth language, the PicoCalc's screen, keyboard, sound and files, and networking on the Pico 2 W.
 
 ## Contents
 
@@ -43,7 +43,7 @@ Forth is small enough to understand completely. The whole language is a dictiona
 
 ### What you need
 
-- A PicoCalc running CalcForth 1.2.4. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
+- A PicoCalc running CalcForth 1.2.5. Use `calcforth-pico.uf2` with a Raspberry Pi Pico, `calcforth-pico2.uf2` with a Pico 2, and `calcforth-pico2w.uf2` with a Pico 2 W.
 - An SD card, from Chapter 13 on, to keep your programs.
 - For Part III, a Pico 2 W and a 2.4 GHz Wi-Fi network.
 
@@ -54,8 +54,8 @@ No PicoCalc to hand? CalcForth also builds as a Linux program with a simulated P
 | Part | Chapters | What it covers |
 |---|---|---|
 | I. The Forth language | 1 to 12 | The stack, arithmetic, defining words, decisions, loops, memory, strings, defining words that make words, floating point, errors, larger programs |
-| II. The PicoCalc | 13 to 18 | Files and the screen editor, the console, graphics, the keyboard and games, sound, the hardware |
-| III. The network | 19 to 22 | Wi-Fi, TCP and UDP, the web, and using the PicoCalc from a computer |
+| II. The PicoCalc | 13 to 18 | Files and the screen editor, the console, graphics and pictures, the keyboard and games, sound and music, the hardware and its settings |
+| III. The network | 19 to 22 | Wi-Fi, TCP, UDP and SSH, the web, and using the PicoCalc from a computer |
 
 Part I is standard Forth-2012, so what you learn there works on other Forth systems too. Parts II and III use words that only CalcForth has.
 
@@ -2286,6 +2286,8 @@ ESC[ ." 1;31m" ." Bright red" ESC[ ." 0m"   \ → Bright red
 
 CalcForth handles cursor movement, erasing, inserting and deleting characters and lines, colours (in the 16-colour, 256-colour and 24-bit forms, which it maps to the nearest palette entry), saving and restoring the cursor, and hiding and showing it.
 
+The console can go further and be another computer's terminal. `1 TERMINAL-MODE` makes it a VT100 with the additions of xterm, the terminal of Unix's windows, so that programs such as the editor `vi` or `top` work on it over a network connection; `2 TERMINAL-MODE` makes it a VT52, `3 TERMINAL-MODE` a dumb terminal that only prints, and `0 TERMINAL-MODE` puts back CalcForth's own console. `TERMINAL-KEY` ( key -- c-addr u ) gives the bytes such a terminal sends for a key, the arrows included. Chapter 20 has the connections to use them with, the manual has the details, and the Terminal program in the apps puts them together.
+
 ### A few more words
 
 `REDRAW` repaints the whole console, `DISPLAY` ( flag -- ) turns the screen off and on again (the console carries on underneath), and `OUT` is a variable holding the column the next character will be printed in.
@@ -2300,7 +2302,7 @@ CalcForth handles cursor movement, erasing, inserting and deleting characters an
 
 ## 15. Graphics
 
-Under the console is a 320 × 320 colour screen, and CalcForth can draw on every pixel of it. This chapter covers colours, the drawing words, text in graphics, animation, pictures stored in memory, and turtle graphics.
+Under the console is a 320 × 320 colour screen, and CalcForth can draw on every pixel of it. This chapter covers colours, the drawing words, text in graphics, animation, pictures stored in memory and on the SD card, and turtle graphics.
 
 ### The screen
 
@@ -2424,6 +2426,42 @@ PAGE CURSOR-OFF ROW-OF-TILES
 
 Small pictures like this, called *sprites*, are the building blocks of most games.
 
+### Pictures from the SD card
+
+Photographs and pictures made on a computer can be shown too. `IMAGE-DRAW` ( c-addr u x y w h -- ior ) draws a JPEG, PNG, GIF or BMP file from the SD card in a box on the screen. A picture bigger than the box is made smaller to fit, keeping its shape, and it is centred in the box. CalcForth reads the file a few rows at a time, so even a photograph from a phone, many times the size of the screen, can be shown. `IMAGE-SIZE` ( c-addr u -- w h ior ) reads a picture's width and height without drawing it:
+
+```forth
+\ Needs a picture on the SD card
+S" /pictures/garden.jpg" IMAGE-SIZE THROW SWAP . .   \ → 640 480
+PAGE CURSOR-OFF
+S" /pictures/garden.jpg" 0 0 320 320 IMAGE-DRAW THROW
+```
+
+The 640 × 480 photograph is drawn half its size, 320 × 240, in the middle of the screen. `IMAGE-PART` ( x y w h -- ) makes the next `IMAGE-DRAW` draw only part of the picture, counted in the picture's own pixels, which is the way to look closer. This shows the top-left quarter of the photograph at its own size:
+
+```forth
+\ Needs a picture on the SD card
+PAGE 0 0 320 240 IMAGE-PART S" /pictures/garden.jpg" 0 0 320 320 IMAGE-DRAW THROW
+```
+
+It works the other way too. `SAVE-BMP` ( x y w h c-addr u -- ior ) keeps a part of the screen as a BMP file, which a computer can open and `IMAGE-DRAW` can show again. This keeps the row of tiles from the last section:
+
+```forth
+\ Needs the SD card
+PAGE CURSOR-OFF ROW-OF-TILES
+10 100 300 16 S" tiles.bmp" SAVE-BMP THROW
+```
+
+`FLOOD` ( x y -- ) fills, in the drawing colour, the area around a point that has the same colour as the point, as a paint program's bucket does. It stops at a change of colour, so it fills shapes:
+
+```forth
+PAGE CURSOR-OFF
+WHITE COLOR 160 160 80 CIRCLE  100 100 120 120 RECT
+YELLOW COLOR 160 160 FLOOD
+```
+
+The yellow fills the square up to its white sides, and the space between the square and the circle stays black. The errors these words can give are in the manual: −331 for a file that is not a picture CalcForth can read, for instance, and −332 for a kind it does not draw, such as a progressive JPEG. The Pictures and Paint programs in the apps (Appendix C) are built on these words.
+
 ### Turtle graphics
 
 *Turtle graphics*, made famous by the Logo language, draw by steering an imaginary turtle: it walks forward a number of pixels, drawing a line as it goes, and turns left or right by an angle. Pictures that would need a lot of arithmetic with x and y become simple. A turtle needs only a few words:
@@ -2482,6 +2520,8 @@ Nine levels make 511 branches. The CalcForth download has `turtle.fs`, a fuller 
 3. Plot a random scatter of 1000 points in random colours. `RND` ( n -- 0..n-1 ) gives random numbers.
 4. Use the turtle to draw a five-pointed star (each turn is 144°).
 5. Make the ball leave a trail by not rubbing it out, and change its colour each time it bounces.
+6. Write `SHOW ( c-addr u -- )` that clears the screen and draws a picture file as large as the screen allows, or prints the error code if it cannot.
+7. Write `SLIDES ( -- )` that shows every picture in the folder `/pictures`, two seconds each, using `SHOW` and the words for reading a directory from Chapter 13.
 
 ## 16. Keyboard, time and games
 
@@ -2660,7 +2700,7 @@ Chapter 12's Game of Life looks better as graphics, and runs until a key is pres
 
 ## 17. Sound
 
-The PicoCalc has two small speakers, and CalcForth can make them beep, play tones and sound effects, and play whole tunes in the background while your program carries on.
+The PicoCalc has two small speakers, and CalcForth can make them beep, play tones and sound effects, play whole tunes in the background while your program carries on, play notes on eight instruments and a drum kit, and play music files from the SD card.
 
 ### Beeps and tones
 
@@ -2753,6 +2793,60 @@ Because `PLAY` does not wait, it is the way to add sound effects to a game. A `T
 
 A new `PLAY` replaces whatever was playing before, so effects never queue up behind each other.
 
+### Instruments
+
+The tones and tunes so far are square waves. CalcForth also has eight instruments, each with a sound and a way of dying away of its own, and a drum kit, and it can play up to sixteen notes at once. `NOTE-ON` ( note velocity instrument -- voice ) starts a note and gives the voice playing it; `NOTE-OFF` ( voice -- ) lets it go, and it dies away as the instrument does. The notes are numbered as in MIDI, the standard that electronic instruments use: 60 is middle C and 69 the A at 440 Hz, twelve more than the numbers of the tune language's `N`. The velocity, 1 to 127, is how hard the note is struck.
+
+| | Instrument | | Instrument |
+|---|---|---|---|
+| 0 | piano | 5 | square wave |
+| 1 | electric piano | 6 | plucked string |
+| 2 | organ | 7 | marimba |
+| 3 | strings | 8 | drums |
+| 4 | flute | | |
+
+```forth
+: CHORD ( instrument -- )   \ C, E and G together, for a second
+   >R 60 100 R@ NOTE-ON  64 100 R@ NOTE-ON  67 100 R> NOTE-ON
+   1000 MS  NOTE-OFF NOTE-OFF NOTE-OFF ;
+0 CHORD  2 CHORD  6 CHORD
+```
+
+On the drums each note number is a different drum, as in General MIDI: 36 a bass drum, 38 a snare, 42 a closed hi-hat, 46 an open one and 49 a crash cymbal. A drum dies away by itself, so a beat needs no `NOTE-OFF`, and `DROP` throws the voice away:
+
+```forth
+: HIT ( note -- ) 100 8 NOTE-ON DROP ;
+: BAR ( -- ) 36 HIT 42 HIT 250 MS  42 HIT 250 MS  38 HIT 42 HIT 250 MS  42 HIT 250 MS ;
+: BEAT ( -- ) 4 0 DO BAR LOOP ;
+BEAT
+```
+
+`NOTES-OFF` lets every note go at once, and `QUIET` silences everything, notes included. `VOICE-NOTE` ( voice -- note ) tells which note a voice is holding, or −1, which is how the Piano program in the apps lights the keys being played.
+
+### Music from the SD card
+
+MP3 and WAV files play straight from the SD card, a piece at a time, so they can be as long as you like. `MP3-PLAY` and `WAV-PLAY` ( c-addr u -- ior ) start one and return at once, and it plays on in the background, as a `PLAY` tune does. `STREAM-PLAYING?` is true while it plays, `STREAM-TIME` ( -- ms total-ms ) says how far it has got and how long it is, and `STREAM-STOP` (or `QUIET`) stops it. MP3 needs a Pico 2 or Pico 2 W; on a Pico, `MP3-PLAY` gives error −21, but WAV files play on every board.
+
+```forth
+\ Needs a WAV file on the SD card
+: .PLAYED ( -- ) STREAM-TIME 1000 / SWAP 1000 / . ." of " . ." seconds" ;
+S" /music/song.wav" WAV-PLAY THROW
+3000 MS .PLAYED   \ → 3 of 196 seconds
+```
+
+ProTracker MOD files, the music of many old computer games, and MIDI files play from memory instead: the whole file is read into memory, which must stay there until the music has finished. `MOD-PLAY` and `MIDI-PLAY` ( addr u -- ior ) start them:
+
+```forth
+\ Needs a MOD file on the SD card
+: LOAD-FILE ( c-addr u -- addr len )   \ a whole file, into memory from the heap
+   R/O OPEN-FILE THROW >R
+   R@ FILE-SIZE THROW DROP  DUP ALLOCATE THROW  SWAP
+   2DUP R@ READ-FILE THROW DROP  R> CLOSE-FILE THROW ;
+S" /music/tune.mod" LOAD-FILE MOD-PLAY THROW
+```
+
+`MOD-PLAYING?` and `MIDI-PLAYING?` are true while one plays; free the memory only after it has finished, or after `MOD-STOP` or `MIDI-STOP`. The heap is 48 KB on a Pico, so that is the largest song it can load this way. The Music program in the apps plays all four kinds of file, a folder at a time (Appendix C).
+
 ### Exercises
 
 1. Play the C major scale downwards, from the C above middle C.
@@ -2760,10 +2854,12 @@ A new `PLAY` replaces whatever was playing before, so effects never queue up beh
 3. Write `RANDOM-TUNE ( -- )` that plays 16 random notes from the scale of C major, in random lengths. (Random notes from a scale always sound better than random frequencies.)
 4. Write "Happy Birthday" (or any tune you know) in Music Macro Language.
 5. Add `CATCH-SOUND` and `MISS-SOUND` to the Catch game.
+6. Write `ARPEGGIO ( note instrument -- )` that plays a note and then the notes 4, 7 and 12 semitones above it, one after another, a quarter of a second each, on an instrument.
+7. Write `WAIT-STREAM ( -- )` that waits until an MP3 or WAV file has finished playing, printing how many seconds have played once a second, and stops early, with `STREAM-STOP`, if a key is pressed.
 
 ## 18. The PicoCalc's hardware
 
-This chapter collects the words for the rest of the PicoCalc: the battery, the lights, the clock, the extra 8 MB of memory, the pins on the expansion header, and the processor itself. Most of them only make sense on a real PicoCalc, so their examples say so.
+This chapter collects the words for the rest of the PicoCalc: the battery, the lights, the clock, the extra 8 MB of memory, the pins on the expansion header, the processor itself, and the settings that stay when the PicoCalc is switched off. Most of them only make sense on a real PicoCalc, so their examples say so.
 
 ### Battery and power
 
@@ -2855,7 +2951,7 @@ The CalcForth download has `clock.fs`, which draws a clock face with hands.
 
 The chip's own thermometer reads a few degrees above the air around it, and is more use for spotting changes than for weather reports.
 
-`LCD-MHZ` sets how fast CalcForth sends pixels to the screen. It starts at the panel's rated 62.5 MHz (which a Pico 2 rounds down to 37.5 MHz). Many panels work at 75 MHz, which makes graphics noticeably quicker; if the picture turns to garbage, switch off and on to go back to the default.
+`LCD-MHZ` sets how fast CalcForth sends pixels to the screen. It starts at the panel's rated 62.5 MHz (which a Pico 2 rounds down to 37.5 MHz). Many panels work at 75 MHz, which makes graphics noticeably quicker; if the picture turns to garbage, switch off and on to go back to the default. Once you know a speed works, `OPTION LCD-SPEED` (below) keeps it.
 
 ### Eight more megabytes
 
@@ -2914,6 +3010,40 @@ An analogue reading is a fraction of 3.3 volts. `ADC@` channel 2 reads pin 28:
 .VOLTS
 ```
 
+### Settings that stay
+
+The lights, the volume and the screen's speed last until the PicoCalc is switched off. `OPTION`, which works as MMBasic's does, changes a setting and keeps it in the Pico's flash memory, and CalcForth puts it back each time it starts:
+
+```forth
+\ Needs a PicoCalc
+OPTION VOLUME 40          \ quieter, from now on
+OPTION SCREEN-OFF 5       \ the screen's light goes off after 5 minutes without a key
+OPTION LIST               \ every option, with a * by those changed
+```
+
+| Option | Values | What it does |
+|---|---|---|
+| `CPU-SPEED` | 48 to 250 | the processor's speed in MHz, from the next start |
+| `LCD-SPEED` | 10 to 80 | the screen's speed in MHz, as `LCD-MHZ` sets it |
+| `FONT` `INK` `PAPER` | 0 to 2; a colour | the font and colours the console starts with |
+| `BACKLIGHT` `KBD-BACKLIGHT` | 16 to 255; 0 to 255 | the lights at start-up |
+| `SCREEN-OFF` | 0 to 120 | minutes without a key before the screen's light goes off (0: never); a key brings it back |
+| `STATUS-BAR` | `ON` or `OFF` | the status line at start-up |
+| `VOLUME` | 0 to 100 | the loudness at start-up |
+| `BAUD` `SERIAL` `USB` | a speed; `ON` or `OFF` | the serial ports of Chapter 22 |
+| `TZ` | a time zone | the time zone at start-up, as `TZ` takes it |
+
+A colour can be given by its name, `BRIGHT-YELLOW` or `NAVY` for instance, or its number in the console's palette (Chapter 14). `OPTION VOLUME DEFAULT` puts one setting back to the standard value, and `OPTION RESET` puts back all of them. A program can read a setting with `OPTION@` ( c-addr u -- n ):
+
+```forth
+\ Needs a PicoCalc
+S" VOLUME" OPTION@ .      \ → 40
+```
+
+`OPTION CPU-SPEED 200` runs the processor at 200 MHz instead of its standard 125 (150 on a Pico 2). Programs run faster, nearly in step with the speed, and use more of the battery. It takes effect when CalcForth starts again, which it does at once. Not every chip can run at the highest speeds, so the first part of a start at a new speed is watched: if it fails, the PicoCalc starts again at the standard speed by itself, says so, and puts the option back. `CPU-MHZ?` ( n -- flag ) tells whether the processor can be set to a speed at all.
+
+The Settings program in the apps (Appendix C) sets all of these from a menu.
+
 ### How fast is it?
 
 `TIME-IT` ( xt -- ) runs a word and prints how long it took. It answers questions such as whether a change made a word faster, or whether floats are too slow for a loop:
@@ -2932,6 +3062,7 @@ An analogue reading is a fraction of 3.3 volts. `ADC@` channel 2 reads pin 28:
 3. Write `.UPTIME ( -- )` that prints how long the PicoCalc has been running, in hours, minutes and seconds.
 4. Use PSRAM to keep a million bytes, more than the dictionary can hold, set each one to its address modulo 256, and check a few of them.
 5. Time `FIB` from Chapter 6 for 20 and for 25 with `TIME-IT`. How many times slower is the second, and why?
+6. Make the PicoCalc start with the largest font and bright yellow letters on blue, switch it off and on to see, then put the three settings back as they were.
 
 ## 19. Getting online
 
@@ -3218,6 +3349,33 @@ UDP CLOSE-FILE THROW
 
 `UDP-RECEIVE` leaves the sender's address and port, so a server can reply to whoever wrote.
 
+### SSH
+
+Telnet, the way to log in to another computer that Chapter 22 uses, sends everything as it is typed, passwords included, for anyone on the network to read. SSH, which most computers use instead today, encrypts the whole conversation, and the computer at the other end proves who it is with a key of its own. CalcForth can log in to another computer over SSH:
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `SSH-OPEN` | ( c-addr u port -- fileid ior ) | connect to a computer (port 22, usually) and agree the keys for the encryption |
+| `SSH-HOST-KEY` | ( fileid -- c-addr u ) | the computer's key: its type and fingerprint |
+| `SSH-LOGIN` | ( pass u user u fileid -- ior ) | log in with a user name and password; −341 if they are refused |
+| `SSH-SHELL` | ( cols rows term u fileid -- ior ) | start a shell, on a terminal of that size and kind |
+
+After `SSH-SHELL` the connection is a file id like any other: what is written to it is typed to the shell, and what the shell prints comes back to be read.
+
+```forth
+\ Needs a Pico 2 W and a computer that takes SSH logins
+CREATE IN 512 ALLOT
+S" 192.168.1.20" 22 SSH-OPEN THROW VALUE SH
+SH SSH-HOST-KEY TYPE    \ its kind and fingerprint: ssh-ed25519 SHA256:...
+S" my password" S" paul" SH SSH-LOGIN THROW
+53 26 S" dumb" SH SSH-SHELL THROW
+S\" uptime\r" SH WRITE-FILE THROW
+2000 MS  SH SOCKET-AVAILABLE 0 MAX 512 MIN IN SWAP SH READ-FILE THROW  IN SWAP TYPE
+SH CLOSE-FILE THROW
+```
+
+The key is what makes SSH safe, but only if you check it. A computer shows its own fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`; compare the two the first time you connect, and keep the key, so that a different one next time can warn you that something is pretending to be that computer. The Terminal program in the apps does this for you, with the keys in `apps/net/known_hosts`, and shows the other computer's screen as a VT100 (Appendix C).
+
 ### Limits
 
 Up to 12 network connections can be open at once, sharing the 16 file ids with open files. Each costs some memory, and a secure (TLS) connection about 25 KB, which allows three or four of those at a time. Close connections when you have finished with them; `CLOSE-FILE` works on connections, listeners and UDP sockets alike.
@@ -3433,7 +3591,7 @@ On Windows, PuTTY or Windows Terminal can open the COM port that appears when th
 
 The graphics characters of Chapter 14 are sent as UTF-8, and the console's colours as ANSI escape sequences, so a modern terminal shows them as they look on the PicoCalc.
 
-A quick way to move a short program across is to paste it into the terminal: CalcForth reads it line by line, as if typed. For longer programs, the methods below are better.
+A quick way to move a short program across is to paste it into the terminal: CalcForth reads it line by line, as if typed, and a line that takes a while to run holds the rest back until it has finished. For longer programs, the methods below are better.
 
 ### Telnet over Wi-Fi
 
@@ -3568,14 +3726,18 @@ This appendix gathers the words of this book in one place, by subject, with the 
 | Files | `OPEN-FILE` `CREATE-FILE` `CLOSE-FILE` `READ-LINE` `WRITE-LINE` `READ-FILE` `WRITE-FILE` `FILE-SIZE` `REPOSITION-FILE` `DELETE-FILE` `RENAME-FILE` `FILE-EXISTS?` `R/O` `W/O` `R/W` | 13 |
 | Directories | `DIR-OPEN` `DIR-READ` `DIR-INFO` `DIR-CLOSE` | 13 |
 | Blocks | `BLOCK` `BUFFER` `UPDATE` `FLUSH` `LIST` `LOAD` `THRU` `USE` | 13 |
-| Console | `FONT` `COLS` `ROWS` `CHAR-SIZE` `AT-XY` `AT-XY?` `?CR` `INK` `PAPER` `PALETTE!` `PALETTE@` `CURSOR-ON` `CURSOR-OFF` `STATUS-ON` `STATUS-OFF` `STATUS-UPDATE` `REDRAW` `DISPLAY` `OUT` | 14 |
-| Graphics | `RGB` `COLOR` `COLOR@` `PLOT` `PIXEL` `PIXEL@` `LINE` `RECT` `FILL-RECT` `CIRCLE` `FILL-CIRCLE` `ELLIPSE` `FILL-ELLIPSE` `TRIANGLE` `FILL-TRIANGLE` `FILL-SCREEN` `BLIT` `GTEXT` `GTEXT-BG` | 15 |
+| Console | `FONT` `COLS` `ROWS` `CHAR-SIZE` `AT-XY` `AT-XY?` `?CR` `INK` `PAPER` `PALETTE!` `PALETTE@` `CURSOR-ON` `CURSOR-OFF` `STATUS-ON` `STATUS-OFF` `STATUS-UPDATE` `REDRAW` `DISPLAY` `OUT` `TERMINAL-MODE` `TERMINAL-KEY` | 14 |
+| Graphics | `RGB` `COLOR` `COLOR@` `PLOT` `PIXEL` `PIXEL@` `LINE` `RECT` `FILL-RECT` `CIRCLE` `FILL-CIRCLE` `ELLIPSE` `FILL-ELLIPSE` `TRIANGLE` `FILL-TRIANGLE` `FILL-SCREEN` `BLIT` `GTEXT` `GTEXT-BG` `FLOOD` | 15 |
+| Pictures | `IMAGE-DRAW` `IMAGE-SIZE` `IMAGE-PART` `SAVE-BMP` | 15 |
 | Keyboard | `KEY` `KEY?` `INKEY` `EKEY` `WAIT-KEY` `KEY-DOWN?` and the `K-` constants | 16 |
 | Time | `MS` `SECONDS` `TICKS` `UTIME` `TIME&DATE` `SET-TIME` `.TIME` `TZ` `TZ@` `TIMEZONE` `TIMEZONE@` `UTC-TIME&DATE` `.UTC` `CLOCK-SET?` `TIME-IT` | 16, 18 |
 | Random numbers | `RND` `RANDOM` `FRANDOM` `SEED` | 16 |
 | Sound | `BEEP` `TONE` `SOUND` `QUIET` `VOLUME` `VOLUME@` `PLAY` `PLAYING?` | 17 |
+| Instruments | `NOTE-ON` `NOTE-OFF` `NOTES-OFF` `VOICE-NOTE` | 17 |
+| Music files | `MP3-PLAY` `WAV-PLAY` `STREAM-PLAYING?` `STREAM-TIME` `STREAM-STOP` `MOD-PLAY` `MOD-PLAYING?` `MOD-STOP` `MIDI-PLAY` `MIDI-PLAYING?` `MIDI-STOP` | 17 |
 | Power | `BATTERY` `CHARGING?` `POWER-OFF` `BIOS-VERSION` `BACKLIGHT` `KBD-BACKLIGHT` | 18 |
-| The Pico | `CPU-TEMP` `CPU-MHZ` `LCD-MHZ` `KEYBOARD?` `.KBD` `SD?` `REBOOT` `BOOTSEL` | 18 |
+| The Pico | `CPU-TEMP` `CPU-MHZ` `CPU-MHZ?` `LCD-MHZ` `KEYBOARD?` `.KBD` `SD?` `REBOOT` `BOOTSEL` | 18 |
+| Settings | `OPTION` (`OPTION LIST`, `OPTION RESET`) `OPTION@` | 18 |
 | PSRAM | `PSRAM-SIZE` `.PSRAM` `PSRAM@` `PSRAM!` `PSRAMC@` `PSRAMC!` `>PSRAM` `PSRAM>` | 18 |
 | Pins | `PIN-INPUT` `PIN-OUTPUT` `PIN-PULLUP` `PIN-PULLDOWN` `PIN!` `PIN@` `ADC@` `LED` | 18 |
 | Serial and USB | `SERIAL-ON` `SERIAL-OFF` `BAUD` `USB-ON` `USB-OFF` `USB?` | 22 |
@@ -3588,6 +3750,7 @@ This appendix gathers the words of this book in one place, by subject, with the 
 | Addresses | `IP-ADDRESS` `.IP` `RESOLVE` `PING` | 19 |
 | Time | `NTP-SYNC` `NTP-SERVER` `NTP-SERVER@` `.NTP` | 19 |
 | Connections | `TCP-CONNECT` `TLS-CONNECT` `TCP-LISTEN` `TCP-ACCEPT` `TCP-ACCEPT?` `SOCKET-PEER` `SOCKET-AVAILABLE` `SOCKET-TIMEOUT` `UDP-OPEN` `UDP-SEND` `UDP-RECEIVE` | 20 |
+| SSH | `SSH-OPEN` `SSH-HOST-KEY` `SSH-LOGIN` `SSH-SHELL` | 20 |
 | The web | `CURL` `WGET` `HTTP-GET` `HTTP-POST` `HTTP-STATUS` `TLS-CA` `TLS-CA-OFF`, and `INCLUDE` with a URL | 21 |
 | Remote console | `TELNET-ON` `TELNET-OFF` `TELNET-PASSWORD` | 22 |
 
@@ -4355,6 +4518,32 @@ PAGE CURSOR-OFF HOME  50E0 TX F!  139E0 TY F!  90 RIGHT  YELLOW COLOR 220 STAR
 BOUNCE-TRAIL
 ```
 
+**6.** `IMAGE-DRAW` returns 0 when it has drawn the picture, so `?DUP` keeps only an error code:
+
+```forth
+\ Needs a picture on the SD card
+: SHOW ( c-addr u -- ) PAGE CURSOR-OFF 0 0 320 320 IMAGE-DRAW ?DUP IF ." error " . THEN ;
+S" /pictures/garden.jpg" SHOW
+```
+
+**7.** `DIR-INFO` is true for a folder, which is passed over; each file's name goes on the end of the folder's to make its path:
+
+```forth
+\ Needs SHOW and pictures in /pictures
+CREATE PIC-NAME 64 ALLOT
+CREATE PIC-PATH 80 ALLOT
+: SLIDES ( -- )
+   S" /pictures" DIR-OPEN THROW >R
+   BEGIN PIC-NAME 64 R@ DIR-READ THROW WHILE
+      R@ DIR-INFO NIP NIP NIP 0= IF
+         S" /pictures/" PIC-PATH PLACE  PIC-NAME SWAP PIC-PATH +PLACE
+         PIC-PATH COUNT SHOW  2000 MS
+      ELSE DROP THEN
+   REPEAT DROP
+   R> DIR-CLOSE THROW  CURSOR-ON PAGE ;
+SLIDES
+```
+
 ### Chapter 16
 
 **1.** Keep reading keys until one is between `1` and `3`, then turn the character into a number:
@@ -4462,6 +4651,27 @@ S" T100 O4 C8.C16 D4 C4 F4 E2 C8.C16 D4 C4 G4 F2 C8.C16 >C4 <A4 F4 E4 D4 B-8.B-1
    .STATUS NEW-ROCK ;
 ```
 
+**6.** A table holds the steps above the note; each note is let go before the next starts:
+
+```forth
+CREATE STEPS 0 C, 4 C, 7 C, 12 C,
+: ARPEGGIO ( note instrument -- )
+   4 0 DO  OVER STEPS I + C@ +  100  2 PICK NOTE-ON  250 MS NOTE-OFF  LOOP 2DROP ;
+60 0 ARPEGGIO  67 6 ARPEGGIO
+```
+
+**7.** Looking at the keyboard twenty times a second keeps the wait short, and the time is printed once every twenty looks:
+
+```forth
+\ Needs an MP3 or WAV file playing
+: WAIT-STREAM ( -- )
+   BEGIN STREAM-PLAYING? WHILE
+      STREAM-TIME DROP 1000 / .
+      20 0 DO KEY? IF KEY DROP STREAM-STOP UNLOOP EXIT THEN 50 MS LOOP
+   REPEAT ;
+S" /music/song.wav" WAV-PLAY THROW WAIT-STREAM
+```
+
 ### Chapter 18
 
 **1.** `WITHIN` also rules out −1, the value for an unknown level:
@@ -4509,6 +4719,19 @@ FILL-MILLION
 : FIB ( n -- f ) DUP 2 < IF EXIT THEN DUP 1- RECURSE SWAP 2 - RECURSE + ;
 20 ' FIB TIME-IT DROP
 25 ' FIB TIME-IT DROP
+```
+
+**6.** Font 2 is the largest. `DEFAULT` puts each setting back to its standard value, which is how they were unless they had been changed before:
+
+```forth
+\ Needs a PicoCalc
+OPTION FONT 2
+OPTION INK BRIGHT-YELLOW
+OPTION PAPER BLUE
+\ ... switch off and on, then:
+OPTION FONT DEFAULT
+OPTION INK DEFAULT
+OPTION PAPER DEFAULT
 ```
 
 ### Chapter 19
@@ -4734,7 +4957,7 @@ INCLUDE apps/menu.fs
 MENU
 ```
 
-Its home screen has a tile for each kind of program: SatTrack for amateur satellites; radio programs such as a logbook and a DX cluster; calculators and tools; programs for the Internet on a Pico 2 W; a text editor, a spreadsheet, a calendar and a to-do list; Files, for the folders and files on the card; a world clock, an atlas and a star chart; and games, from Snake to chess. P makes the PicoCalc start with the menu. Each program is loaded from the card when you choose it and forgotten when it ends, using `MARKER` (Chapter 4), which is how they all fit, even on a Pico.
+Its home screen has a tile for each kind of program: SatTrack for amateur satellites; radio programs such as a logbook and a DX cluster; calculators and tools; programs for the Internet on a Pico 2 W, with a terminal for other computers over telnet and SSH; a text editor, a spreadsheet, a calendar and a to-do list; Files, for the folders and files on the card; a world clock, an atlas and a star chart; games, from Snake to chess; Media, with a music player for MOD, MIDI, MP3 and WAV files, a piano, a picture viewer, a drawing program, a video player and a reader for EPUB books; and Settings, for the options of Chapter 18. P makes the PicoCalc start with the menu. Each program is loaded from the card when you choose it and forgotten when it ends, using `MARKER` (Chapter 4), which is how they all fit, even on a Pico.
 
 The programs are a good next step after the examples. They are longer, but they are built in the way this book describes, from small words with stack comments, and the first lines of each file say what it is for and how to run it on its own. The library, in `apps/lib`, has words for screens and menus, dates and time zones, the Sun and the Moon, maps, JSON and the web, among others; its README describes them, with a first program to try.
 

@@ -12,6 +12,7 @@ REQUIRE apps/lib/json.fs
 REQUIRE apps/lib/time.fs
 REQUIRE apps/lib/segment.fs
 REQUIRE apps/lib/maidenhead.fs
+REQUIRE apps/lib/station.fs
 DECIMAL
 
 \ ---------------------------------------------------------------- settings
@@ -117,6 +118,10 @@ CREATE WX-WHY 54 ALLOT   0 WX-WHY C!
   S" Fetching the forecast from Open-Meteo..." NOTE-BAR
   WX-URL WX-JSON /WX FETCH ?DUP IF NIP WEB-ERROR$ WX-WHY 54 PLACE-MAX EXIT THEN
   TO #WX  PARSE-WX IF SAVE-CACHE ELSE LOAD-CACHE THEN ;
+: PLACE-NOW ( -- secs )   \ the time now where the forecast is for, as its times are
+  CLOCK-SET? IF UNIX-NOW WX-OFFSET + ELSE C-TIME THEN ;
+: TODAY# ( -- i )   \ which of the days is today there; -1 if none is
+  -1  PLACE-NOW SECS>DAYS  #D 0 ?DO DUP D-DATE I CELLS + @ = IF NIP I SWAP THEN LOOP DROP ;
 : STALE? ( -- flag )   \ is the forecast more than half an hour old?
   WX-OK 0= IF TRUE EXIT THEN
   CLOCK-SET? 0= IF TRUE EXIT THEN
@@ -219,13 +224,15 @@ CREATE RAYS  10 , 0 , 7 , 7 , 0 , 10 , -7 , 7 , -10 , 0 , -7 , -7 , 0 , -10 , 7 
 : WX-KEYS ( -- )  S" 1 now 2 hours 3 days  L place  U units  R update" KEY-BAR ;
 : WX-FOOT ( -- )   \ when, and where from
   LIGHT-GRAY COLOR BLACK TEXT-BG !
-  $CLEAR WX-OK IF S" Updated " $+ C-TIME HH:MM$ $+ S"  (local time)" $+ THEN 34 $PAD
+  $CLEAR WX-OK IF S" Updated " $+                     \ with the day, if it was not today
+    C-TIME SECS>DAYS PLACE-NOW SECS>DAYS <> IF C-TIME SECS>DAYS DAY-MONTH$ $+ BL $C+ THEN
+    C-TIME HH:MM$ $+ S"  (local time)" $+ THEN 38 $PAD BL $C+
   S" Open-Meteo.com" $+ 0 24 $@ AT-TEXT
   WX-WHY C@ IF YELLOW COLOR 0 23 WX-WHY COUNT 53 AT-FIELD THEN ;
 : LABEL ( col row c-addr u -- )  LIGHT-GRAY COLOR AT-TEXT ;
 : VALUE$ ( col row -- )  WHITE COLOR $@ AT-TEXT ;   \ the string being built
 : HOUR-NOW ( -- i )   \ the hour of the forecast that is now, or the first
-  0 #H 0 ?DO H-TIME I CELLS + @ C-TIME <= IF DROP I THEN LOOP ;
+  0 #H 0 ?DO H-TIME I CELLS + @ PLACE-NOW <= IF DROP I THEN LOOP ;
 
 : NO-FORECAST ( -- )
   WHITE COLOR 2 4 S" No forecast yet." AT-TEXT
@@ -250,18 +257,20 @@ CREATE RAYS  10 , 0 , 7 , 7 , 0 , 10 , -7 , 7 , -10 , 0 , -7 , -7 , 0 , -10 , 7 
   TEMP-BIG
   WHITE COLOR 17 7 C-CODE WX-TEXT AT-TEXT
   $CLEAR S" Feels like " $+ C-FEELS $TEMP  17 8 $@ LABEL
-  #D IF $CLEAR S" Today: high " $+ D-MAX F@ $TEMP S" , low " $+ D-MIN F@ $TEMP
-    S" , rain " $+ D-PROB @ $PCT  YELLOW COLOR 0 10 $@ AT-TEXT THEN
+  TODAY# {: t :}
+  t 0< 0= IF $CLEAR S" Today: high " $+ D-MAX t FLOATS + F@ $TEMP S" , low " $+ D-MIN t FLOATS + F@ $TEMP
+    S" , rain " $+ D-PROB t CELLS + @ $PCT  YELLOW COLOR 0 10 $@ AT-TEXT THEN
   0 12 S" Wind" LABEL  $CLEAR C-WDIR COMPASS$ $+ BL $C+ C-WIND $SPEED 12 12 VALUE$
   27 12 S" Gusts" LABEL  $CLEAR C-GUST $SPEED 40 12 VALUE$
   0 13 S" Humidity" LABEL  $CLEAR C-HUM $PCT 12 13 VALUE$
   27 13 S" Cloud cover" LABEL  $CLEAR C-CLOUD $PCT 40 13 VALUE$
   0 14 S" Pressure" LABEL  $CLEAR C-PRESS NONE? IF FDROP S" --" $+ ELSE 0 F>$ $+ S"  hPa" $+ THEN 12 14 VALUE$
   27 14 S" Rain now" LABEL  $CLEAR C-PRECIP $RAIN 40 14 VALUE$
-  #D IF
-    0 15 S" Sunrise" LABEL  $CLEAR D-RISE @ HH:MM$ $+ 12 15 VALUE$
-    27 15 S" Sunset" LABEL  $CLEAR D-SET @ HH:MM$ $+ 40 15 VALUE$
-    0 16 S" UV index" LABEL  $CLEAR D-UV F@ NONE? IF FDROP S" --" ELSE 1 F>$ THEN $+ S"  (today's highest)" $+ 12 16 VALUE$
+  t 0< 0= IF
+    0 15 S" Sunrise" LABEL  $CLEAR D-RISE t CELLS + @ HH:MM$ $+ 12 15 VALUE$
+    27 15 S" Sunset" LABEL  $CLEAR D-SET t CELLS + @ HH:MM$ $+ 40 15 VALUE$
+    0 16 S" UV index" LABEL
+    $CLEAR D-UV t FLOATS + F@ NONE? IF FDROP S" --" ELSE 1 F>$ THEN $+ S"  (today's highest)" $+ 12 16 VALUE$
   THEN
   NEXT-HOURS ;
 
@@ -315,8 +324,9 @@ FVALUES T-LO T-HI
 : DAY-BLOCK ( i -- )
   {: d | row :}
   d 3 * 1+ TO row
-  D-CODE d CELLS + @ FALSE 18 row 12 * 18 + 28 WX-ICON
-  d IF D-DATE d CELLS + @ DAY-MONTH$ ELSE S" Today" THEN  YELLOW COLOR 6 row 2SWAP AT-TEXT
+  D-CODE d CELLS + @ FALSE 17 row 12 * 18 + 24 WX-ICON   \ inside its three rows
+  D-DATE d CELLS + @ DUP PLACE-NOW SECS>DAYS = IF DROP S" Today" ELSE DAY-MONTH$ THEN
+  YELLOW COLOR 6 row 2SWAP AT-TEXT
   WHITE COLOR 18 row D-CODE d CELLS + @ WX-TEXT AT-TEXT
   $CLEAR S" High " $+ D-MAX d FLOATS + F@ $TEMP S"   Low " $+ D-MIN d FLOATS + F@ $TEMP
   S"   Rain " $+ D-RAIN d FLOATS + F@ $RAIN S" , " $+ D-PROB d CELLS + @ $PCT
@@ -373,10 +383,10 @@ CREATE P-LON #PLACES FLOATS ALLOT   0 VALUE #P
   >FLOAT 0= IF 2DROP FDROP FALSE EXIT THEN
   TRIM NIP IF FDROP FDROP FALSE ELSE TRUE THEN ;
 : CHOOSE-PLACE ( -- )
-  S" A place, a grid square, or lat lon (Enter: SatTrack's):" ASK-LINE 0= IF 2DROP EXIT THEN
+  S" A place, grid square or lat lon (Enter: My station):" ASK-LINE 0= IF 2DROP EXIT THEN
   TRIM DUP 0= IF 2DROP
-    SATTRACK-QTH IF USE-LATLON GRID-NAME SAVE-WX FETCH-WX
-    ELSE S" SatTrack has no location saved -- any key" NOTE-BAR GETKEY DROP THEN EXIT THEN
+    STATION-LOAD MY-QTH IF USE-LATLON GRID-NAME SAVE-WX FETCH-WX
+    ELSE S" My station has no grid square -- any key" NOTE-BAR GETKEY DROP THEN EXIT THEN
   2DUP GRID>LATLON IF USE-LATLON 2DROP GRID-NAME SAVE-WX FETCH-WX EXIT THEN
   2DUP TWO-NUMBERS IF
     FOVER FABS 90E0 F> FDUP FABS 180E0 F> OR IF FDROP FDROP 2DROP EXIT THEN
@@ -392,11 +402,11 @@ CREATE P-LON #PLACES FLOATS ALLOT   0 VALUE #P
 : WX-START ( -- )   \ the settings, the place, and the last forecast
   FALSE TO METRIC?  0 WX-PLACE C!  FALSE TO WX-HAVE-PLACE  0 TO #WX  0 TO #H  0 TO #D
   0 WX-WHY C!  WX-CFG ?INCLUDE DROP
-  WX-HAVE-PLACE 0= IF SATTRACK-QTH IF USE-LATLON GRID-NAME SAVE-WX THEN THEN
-  LOAD-CACHE  0 TO VIEW#  HOUR-NOW TO HOUR#  0 TO HOUR-TOP ;
+  WX-HAVE-PLACE 0= IF STATION-LOAD MY-QTH IF USE-LATLON GRID-NAME SAVE-WX THEN THEN
+  LOAD-CACHE  0 TO VIEW#  HOUR-NOW DUP TO HOUR# TO HOUR-TOP ;
 : WEATHER ( -- )
   APP-SCREEN  WX-START  WX-DRAW
-  STALE? IF FETCH-WX HOUR-NOW TO HOUR# THEN
+  STALE? IF FETCH-WX HOUR-NOW DUP TO HOUR# TO HOUR-TOP THEN
   BEGIN
     WX-DRAW
     GETKEY CASE
@@ -408,7 +418,8 @@ CREATE P-LON #PLACES FLOATS ALLOT   0 VALUE #P
       K-NEXT OF HOUR# 11 + #H 1- MIN 0 MAX TO HOUR# ENDOF
       [CHAR] r OF FETCH-WX ENDOF   [CHAR] R OF FETCH-WX ENDOF
       [CHAR] u OF METRIC? 0= TO METRIC? SAVE-WX ENDOF   [CHAR] U OF METRIC? 0= TO METRIC? SAVE-WX ENDOF
-      [CHAR] l OF CHOOSE-PLACE HOUR-NOW TO HOUR# ENDOF   [CHAR] L OF CHOOSE-PLACE HOUR-NOW TO HOUR# ENDOF
+      [CHAR] l OF CHOOSE-PLACE HOUR-NOW DUP TO HOUR# TO HOUR-TOP ENDOF
+      [CHAR] L OF CHOOSE-PLACE HOUR-NOW DUP TO HOUR# TO HOUR-TOP ENDOF
       K-ESC OF END-APP-SCREEN EXIT ENDOF
     ENDCASE
   AGAIN ;

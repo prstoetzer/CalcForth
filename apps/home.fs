@@ -5,6 +5,7 @@
 
 REQUIRE apps/lib/screen.fs
 REQUIRE apps/lib/launch.fs
+REQUIRE apps/lib/autostart.fs
 DECIMAL
 
 \ The tiles: a program's file (here a menu of programs), a title and what is in it
@@ -25,22 +26,26 @@ CREATE HOME-MENU
   ," Clocks for cities around the world, an atlas, sunrise and moonrise, the night sky, and earthquakes."
   ," games/games" ," Games"
   ," Arcade games, puzzles (Sudoku, Mines, 2048), cards (Klondike, FreeCell, Spider), chess, a capitals quiz and text adventures."
+  ," media/media" ," Media"
+  ," Music (MOD, MIDI, MP3, WAV), a piano, pictures, painting, videos and EPUB books, from the SD card."
+  ," settings/settings" ," Settings"
+  ," The processor's speed, the screen and its light, sound, the time zone and clock, serial ports and Wi-Fi."
   0 C, 0 C, 0 C,
-8 CONSTANT #TILES
+10 CONSTANT #TILES
 
 \ ---------------------------------------------------------------- icons
-\ Each is drawn around a centre x y, about 56 pixels across
+\ Each is drawn around a centre x y, at most 58 pixels across
 
 0 VALUE TILE-BG
 : SAT-ICON ( x y -- )   \ the Earth, an orbit and a satellite
   {: x y :}
-  LIGHT-GRAY COLOR  x y 27 11 ELLIPSE
-  BLUE COLOR  x y 13 FILL-CIRCLE
-  GREEN COLOR  x 4 - y 4 - 5 FILL-CIRCLE  x 5 + y 4 + 4 FILL-CIRCLE  x 6 - y 6 + 3 FILL-CIRCLE
-  LIGHT-GRAY COLOR  x 7 - y 11 + x 7 + y 11 + LINE                \ the orbit, in front
-  WHITE COLOR  x 19 + y 13 - 6 6 FILL-RECT
-  CYAN COLOR  x 10 + y 12 - 8 4 FILL-RECT  x 26 + y 12 - 8 4 FILL-RECT
-  YELLOW COLOR  x 17 + y 4 - x 13 + y 1 - LINE  x 21 + y 1 - x 17 + y 3 + LINE ;
+  LIGHT-GRAY COLOR  x 2 - y 25 11 ELLIPSE
+  BLUE COLOR  x 2 - y 13 FILL-CIRCLE
+  GREEN COLOR  x 6 - y 4 - 5 FILL-CIRCLE  x 3 + y 4 + 4 FILL-CIRCLE  x 8 - y 6 + 3 FILL-CIRCLE
+  LIGHT-GRAY COLOR  x 9 - y 11 + x 5 + y 11 + LINE                \ the orbit, in front
+  WHITE COLOR  x 15 + y 13 - 6 6 FILL-RECT
+  CYAN COLOR  x 6 + y 12 - 8 4 FILL-RECT  x 22 + y 12 - 8 4 FILL-RECT
+  YELLOW COLOR  x 13 + y 4 - x 9 + y 1 - LINE  x 17 + y 1 - x 13 + y 3 + LINE ;
 : CALC-ICON ( x y -- )   \ a calculator
   {: x y :}
   ORANGE COLOR  x 17 - y 25 - 34 50 FILL-RECT
@@ -100,24 +105,39 @@ CREATE HOME-MENU
   GRAY COLOR  4 0 DO x 16 - y 14 - I 5 * + 30 2 FILL-RECT LOOP
   YELLOW COLOR  x 26 - y 3 - 52 24 FILL-RECT
   ORANGE COLOR  x 26 - y 3 - 52 24 RECT ;
+: MEDIA-ICON ( x y -- )   \ a picture, and a note of music
+  {: x y :}
+  BLUE COLOR  x 26 - y 18 - 34 28 FILL-RECT
+  YELLOW COLOR  x 17 - y 10 - 4 FILL-CIRCLE
+  GREEN COLOR  x 26 - y 9 + x 13 - y 6 - x 1 - y 9 + FILL-TRIANGLE  x 12 - y 9 + x 1 - y x 7 + y 9 + FILL-TRIANGLE
+  WHITE COLOR  x 26 - y 18 - 34 28 RECT
+  PINK COLOR  x 15 + y 15 + 7 5 FILL-ELLIPSE  x 20 + y 22 - 3 38 FILL-RECT
+  x 23 + y 22 - x 30 + y 12 - LINE  x 22 + y 21 - x 29 + y 11 - LINE  x 23 + y 16 - x 29 + y 7 - LINE ;
+: SETTINGS-ICON ( x y -- )   \ a cog
+  {: x y :}
+  LIGHT-GRAY COLOR  x y 17 FILL-CIRCLE
+  x 20 + y 5 FILL-CIRCLE  x 20 - y 5 FILL-CIRCLE  x y 20 + 5 FILL-CIRCLE  x y 20 - 5 FILL-CIRCLE
+  x 14 + y 14 + 5 FILL-CIRCLE  x 14 - y 14 + 5 FILL-CIRCLE  x 14 + y 14 - 5 FILL-CIRCLE  x 14 - y 14 - 5 FILL-CIRCLE
+  GRAY COLOR  x y 9 FILL-CIRCLE
+  TILE-BG COLOR  x y 5 FILL-CIRCLE ;
 : ICON ( x y i -- )
   CASE 0 OF SAT-ICON ENDOF 1 OF RADIO-ICON ENDOF 2 OF CALC-ICON ENDOF
     3 OF GLOBE-ICON ENDOF 4 OF DOC-ICON ENDOF 5 OF FOLDER-ICON ENDOF
-    6 OF CLOCK-ICON ENDOF 7 OF PAD-ICON ENDOF
+    6 OF CLOCK-ICON ENDOF 7 OF PAD-ICON ENDOF 8 OF MEDIA-ICON ENDOF 9 OF SETTINGS-ICON ENDOF
     >R 2DROP R> ENDCASE ;
 
 \ ---------------------------------------------------------------- the screen
 
-: TILE-XY ( i -- x y )  DUP 4 MOD 79 * 4 +  SWAP 4 / 116 * 16 + ;
+: TILE-XY ( i -- x y )  DUP 5 MOD 64 * 2 +  SWAP 5 / 116 * 16 + ;
 : TITLE-OF ( i -- c-addr u )  ENTRY 2DROP 2SWAP 2DROP ;
 : TILE ( i -- )
   DUP TILE-XY {: i x y :}
   i PICK# = IF NAVY ELSE DARK-GRAY THEN TO TILE-BG
-  TILE-BG COLOR  x y 76 110 FILL-RECT
-  i PICK# = IF CYAN COLOR  x y 76 110 RECT  x 1+ y 1+ 74 108 RECT THEN
-  x 38 + y 46 + i ICON
+  TILE-BG COLOR  x y 60 110 FILL-RECT
+  i PICK# = IF CYAN COLOR  x y 60 110 RECT  x 1+ y 1+ 58 108 RECT THEN
+  x 30 + y 46 + i ICON
   TILE-BG TEXT-BG !  i PICK# = IF YELLOW ELSE WHITE THEN COLOR
-  x 38 + y 90 + i TITLE-OF CTEXT  BLACK TEXT-BG ! ;
+  x 30 + y 90 + i TITLE-OF CTEXT  BLACK TEXT-BG ! ;
 : WRAPPED ( c-addr u row -- )   \ text in lines of up to 53 characters, from a row
   {: row :}
   BEGIN DUP WHILE
@@ -129,16 +149,6 @@ CREATE HOME-MENU
     BEGIN DUP IF OVER C@ BL = ELSE FALSE THEN WHILE 1 /STRING REPEAT
     row 1+ TO row
   REPEAT 2DROP ;
-CREATE AUTO-BUF 258 ALLOT
-: CONTAINS? ( c-addr u c-addr2 u2 -- flag )   \ is the second in the first, in either case?
-  {: a u b v :}
-  u v - 1+ 0 MAX 0 ?DO a I + u I - b v PREFIX? IF TRUE UNLOOP EXIT THEN LOOP FALSE ;
-: AUTOSTART? ( -- flag )   \ does autoexec.fs start this menu?
-  S" autoexec.fs" R/O OPEN-FILE IF DROP FALSE EXIT THEN {: f :}
-  FALSE
-  BEGIN AUTO-BUF 256 f READ-LINE 0= AND WHILE
-    AUTO-BUF SWAP S" apps/menu.fs" CONTAINS? OR
-  REPEAT DROP  f CLOSE-FILE DROP ;
 : DRAW-STATUS ( -- )   \ the free memory, and whether the PicoCalc starts with the menu
   $CLEAR UNUSED HERE HOME-BASE @ - + N>$ $+ S"  bytes free" $+  14 $PAD
   S"    Starts with this menu: " $+  AUTOSTART? IF S" yes" ELSE S" no" THEN $+
@@ -156,8 +166,8 @@ CREATE AUTO-BUF 258 ALLOT
   BLACK FILL-SCREEN BLACK TEXT-BG !  DRAW-TITLE
   #TILES 0 DO I TILE LOOP
   DRAW-ABOUT DRAW-STATUS
-  S" Arrows or 1-8 choose, Enter opens, P power-on, Esc" KEY-BAR ;
-: MOVE-TILE ( n -- )   \ to another tile, n along (4 is the next row)
+  S" Arrows or 0-9 choose, Enter opens, P power-on, Esc" KEY-BAR ;
+: MOVE-TILE ( n -- )   \ to another tile, n along (5 is the next row)
   PICK# DUP ROT + #TILES + #TILES MOD TO PICK#  TILE  PICK# TILE  DRAW-ABOUT ;
 VARIABLE TICKS
 : HOME-KEY ( -- key )   \ wait for a key, keeping the clock in the title bar right
@@ -166,20 +176,6 @@ VARIABLE TICKS
     20 MS  1 TICKS +!  TICKS @ 250 MOD 0= IF DRAW-TITLE THEN
   REPEAT ;
 
-\ ---------------------------------------------------------------- starting with the menu
-\ autoexec.fs is rewritten through autoexec.new, keeping its other lines
-: SET-AUTOSTART ( flag -- ior )
-  {: on | in out n kept :}
-  S" autoexec.new" W/O CREATE-FILE IF DROP -1 EXIT THEN TO out
-  S" autoexec.fs" R/O OPEN-FILE 0= IF TO in
-    BEGIN AUTO-BUF 256 in READ-LINE 0= AND WHILE TO n
-      AUTO-BUF n S" apps/menu.fs" CONTAINS? 0= IF AUTO-BUF n out WRITE-LINE DROP  kept 1+ TO kept THEN
-    REPEAT DROP  in CLOSE-FILE DROP
-  ELSE DROP THEN
-  on IF S" INCLUDE apps/menu.fs  MENU" out WRITE-LINE DROP  kept 1+ TO kept THEN
-  out CLOSE-FILE DROP
-  S" autoexec.fs" DELETE-FILE DROP
-  kept IF S" autoexec.new" S" autoexec.fs" RENAME-FILE ELSE S" autoexec.new" DELETE-FILE DROP 0 THEN ;
 : TOGGLE-AUTOSTART ( -- )
   AUTOSTART? 0= SET-AUTOSTART IF S" Could not change autoexec.fs -- any key" NOTE-BAR GETKEY DROP THEN
   DRAW-HOME ;
@@ -202,13 +198,13 @@ VARIABLE TICKS
     HOME-KEY CASE
       K-LEFT OF -1 MOVE-TILE ENDOF
       K-RIGHT OF 1 MOVE-TILE ENDOF
-      K-UP OF -4 MOVE-TILE ENDOF
-      K-DOWN OF 4 MOVE-TILE ENDOF
+      K-UP OF -5 MOVE-TILE ENDOF
+      K-DOWN OF 5 MOVE-TILE ENDOF
       K-TAB OF 1 MOVE-TILE ENDOF
       K-ENTER OF CHOOSE END-APP-SCREEN EXIT ENDOF
       [CHAR] P OF TOGGLE-AUTOSTART ENDOF
       [CHAR] p OF TOGGLE-AUTOSTART ENDOF
       K-ESC OF -1 CHOSEN !  END-APP-SCREEN EXIT ENDOF
-      DUP [CHAR] 1 [CHAR] 1 #TILES + WITHIN IF [CHAR] 1 - TO PICK# CHOOSE END-APP-SCREEN EXIT THEN
+      DUP [CHAR] 0 [CHAR] 9 1+ WITHIN IF [CHAR] 0 - 9 + 10 MOD TO PICK# CHOOSE END-APP-SCREEN EXIT THEN
     ENDCASE
   AGAIN ;

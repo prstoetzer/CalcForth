@@ -431,9 +431,15 @@ static void w_tcp_accept(void) { /* ( fileid1 -- fileid2 ior ) */
 }
 
 static void w_tcp_accept_q(void) { push(FLAG(net_accept_ready(sock_of(pop(), &net_listen_ops)))); }
-static void w_socket_available(void) { push(net_available(any_sock(pop()))); }
+static void w_socket_available(void) {
+    cell fid = pop();
+    void *ssh = file_stream(fid, &ssh_ops);
+    push(ssh ? ssh_stream_available(ssh) : net_available(any_sock(fid)));
+}
 static void w_socket_timeout(void) { /* ( ms fileid -- ) */
-    nsock_t *s = any_sock(pop());
+    cell fid = pop();
+    void *ssh = file_stream(fid, &ssh_ops);
+    nsock_t *s = ssh ? ssh_stream_socket(ssh) : any_sock(fid);
     cell ms = pop();
     net_set_timeout(s, ms < 0 ? 0 : (uint32_t)ms);
 }

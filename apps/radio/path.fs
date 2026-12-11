@@ -65,7 +65,7 @@ DECIMAL
 : PATH-SHEET ( -- )   \ set up the sheet
   S" Radio paths" NEW-SHEET
   S" Free-space path loss:" HEAD-ROW
-  S" Frequency" S" Hz" 7 SIG IN-ROW
+  S" Frequency" 7 RF-ROW
   S" Distance" S" " ['] $DISTANCE IN-ROW  ['] LEN>F H-D PARSER!
   S" Path loss" S" dB" 2 DEC OUT-ROW
   S" Delay, one way" S" s" 4 SIG OUT-ROW

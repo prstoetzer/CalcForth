@@ -33,7 +33,7 @@ CREATE CALL-NOTE 82 ALLOT   0 CALL-NOTE C!
   2DUP 32 MIN THE-CALL 34 PLACE-MAX  0 CALL-NOTE C!  FALSE TO QRZ?
   CTY-FIND TO FOUND?
   FOUND? 0= IF CTY-WHY CASE
-    1 OF S" No cty.dat yet: D downloads it, or copy it to apps/radio" NOTE! ENDOF
+    1 OF S" No cty.dat: D downloads it, or copy it to apps/radio" NOTE! ENDOF
     2 OF S" Not in the country file" NOTE! ENDOF
     3 OF S" At sea or in the air: in no country" NOTE! ENDOF
   ENDCASE THEN

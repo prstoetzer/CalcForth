@@ -329,7 +329,7 @@ CREATE TEXT /TEXT ALLOT   0 VALUE #TEXT   0 VALUE #DONE   0 VALUE SEND-OUT   0 V
 : CW-MENU ( -- )
   S" Morse code" CW-TITLE
   0 2 SETTINGS$ LIGHT-GRAY AT  4 KOCH-LINE
-  S" K" S" Koch practice: copy groups of those characters" 7 MENU-LINE
+  S" K" S" Koch practice: copy groups of the characters" 7 MENU-LINE
   S" C" S" Callsigns: copy random callsigns" 9 MENU-LINE
   S" S" S" Send: what you type is sent" 11 MENU-LINE
   S" T" S" The code: a table" 13 MENU-LINE

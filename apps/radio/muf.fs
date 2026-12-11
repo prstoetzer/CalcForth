@@ -5,12 +5,13 @@
 \ index come from NOAA's Space Weather Prediction Center (U, on a Pico 2 W
 \ with Wi-Fi) and are kept in apps/radio/solar.txt; S and N type them in.
 \ Keys: Left/Right an hour; T the place to reach (a locator, a latitude and
-\ longitude, or a city's name); F where from (SatTrack's location, to start
-\ with); U fresh solar data; M predict from today's flux or from the
+\ longitude, or a city's name); F where from (My station's grid square, to
+\ start with); U fresh solar data; M predict from today's flux or from the
 \ month's sunspot number; D another date; F1 help; Esc.
 
 REQUIRE apps/lib/screen.fs
 REQUIRE apps/lib/maidenhead.fs
+REQUIRE apps/lib/station.fs
 REQUIRE apps/lib/minimuf.fs
 REQUIRE apps/lib/web.fs
 DECIMAL
@@ -192,11 +193,12 @@ CREATE BAND-NAMES  S" 160 80  60  40  30  20  17  15  12  10  6   " DUP C, HERE 
   1000E0 F* F>S  -1 #BANDS 0 DO OVER I BAND-KHZ > IF DROP I THEN LOOP NIP ;
 
 \ ---------------------------------------------------------------- the chart
-\ Hours across (UTC, 12 pixels each), MHz up, from y 30 to 200
+\ Hours across (UTC, 11 pixels each), MHz up, from y 30 to 200; the bands
+\ are named on the right, clear of the lines
 
-28 CONSTANT CX   316 CONSTANT CX1   30 CONSTANT CY0   200 CONSTANT CY1
+28 CONSTANT CX   292 CONSTANT CX1   30 CONSTANT CY0   200 CONSTANT CY1
 0 VALUE TOP-MHZ
-: HOUR-X ( h -- x )  12 * CX + ;
+: HOUR-X ( h -- x )  11 * CX + ;
 : MHZ-Y ( F: mhz -- ) ( -- y )  CY1 CY0 - S>F F* TOP-MHZ S>F F/ F>S CY1 SWAP - CY0 MAX ;
 : SCALE ( -- )   \ a top that the highest MUF fits under, in tens
   0E0 25 0 DO I MUF@ FMAX LOOP 1.1E0 F*  10E0 F/ FCEIL F>S 10 * 20 MAX 60 MIN TO TOP-MHZ ;
@@ -208,14 +210,14 @@ CREATE BAND-NAMES  S" 160 80  60  40  30  20  17  15  12  10  6   " DUP C, HERE 
   BLACK COLOR 0 CY0 2 - 320 CY1 CY0 - 16 + FILL-RECT
   BLACK TEXT-BG !
   TOP-MHZ 1+ 0 DO                                     \ the MHz lines, every 5
-    DARK-GRAY COLOR  CX I S>F MHZ-Y 288 1 FILL-RECT
+    DARK-GRAY COLOR  CX I S>F MHZ-Y CX1 CX - 1 FILL-RECT
     GRAY COLOR  I MHZ-LABEL
   5 +LOOP
   25 0 DO DARK-GRAY COLOR I HOUR-X CY0 1 CY1 CY0 - FILL-RECT                \ the hours
     GRAY COLOR I HOUR-X 6 - CY1 4 + I 24 MOD 2 N>$0 XY-TEXT  3 +LOOP
-  #BANDS 0 DO I BAND-KHZ 1000 / TOP-MHZ < IF                           \ the bands
-    TEAL COLOR  I BAND-KHZ S>F 1000E0 F/ MHZ-Y DUP DASHES
-    CYAN COLOR  302 SWAP 10 - I BAND$ XY-TEXT THEN LOOP
+  1000 #BANDS 0 DO I BAND-KHZ 1000 / TOP-MHZ < IF                      \ the bands, upwards,
+    TEAL COLOR  I BAND-KHZ S>F 1000E0 F/ MHZ-Y DUP DASHES             \ each name at least
+    10 - SWAP 9 - MIN  CYAN COLOR  CX1 4 + OVER I BAND$ GTEXT THEN LOOP DROP  \ 9 above the last
   24 0 DO                                                            \ FOT, then MUF
     GREEN COLOR  I HOUR-X I MUF@ 0.85E0 F* MHZ-Y  I 1+ HOUR-X I 1+ MUF@ 0.85E0 F* MHZ-Y LINE
     YELLOW COLOR I HOUR-X I MUF@ MHZ-Y  I 1+ HOUR-X I 1+ MUF@ MHZ-Y  2OVER 2OVER LINE
@@ -257,7 +259,7 @@ CREATE BAND-NAMES  S" 160 80  60  40  30  20  17  15  12  10  6   " DUP C, HERE 
   $CLEAR SOLAR-FLUX F0> IF S" Solar flux " $+ SOLAR-FLUX 0 F>$ $+ S"  (" $+ FLUX-WHEN COUNT 10 MIN $+
     S" ): sunspot number " $+ SOLAR-FLUX FLUX>SSN 0 F>$ $+ ELSE S" No solar flux yet" $+ THEN
   LIGHT-GRAY COLOR 0 21 53 $AT-FIELD
-  $CLEAR SOLAR-SSN F0> IF S" Month's sunspot number " $+ SOLAR-SSN 0 F>$ $+ S"  (" $+ SSN-WHEN COUNT $+
+  $CLEAR SOLAR-SSN F0> IF S" Month's SSN " $+ SOLAR-SSN 0 F>$ $+ S"  (" $+ SSN-WHEN COUNT $+
     S" )" $+ ELSE S" No month's sunspot number yet" $+ THEN
   SOLAR-KP F0< 0= IF S"    " $+ KP$ $+ THEN
   0 22 53 $AT-FIELD
@@ -282,17 +284,17 @@ CREATE BAND-NAMES  S" 160 80  60  40  30  20  17  15  12  10  6   " DUP C, HERE 
 : ASK-NUMBER ( c-addr u -- flag ) ( F: -- r | )
   ASK-LINE IF TRIM DUP IF >FLOAT EXIT THEN THEN 2DROP FALSE ;
 : SET-TO ( -- )
-  S" To where? A locator, latitude and longitude, or a city's name" ASK-LINE 0= IF 2DROP EXIT THEN
+  S" To where? A locator, lat and lon, or a city's name:" ASK-LINE 0= IF 2DROP EXIT THEN
   PLACE? IF TO TO-LON TO TO-LAT TRUE TO HAVE-TO  NAME$ COUNT TO-NAME 32 PLACE-MAX SAVE-PLACES THEN ;
 : SET-FROM ( -- )
-  S" From where? A locator, or latitude and longitude (Enter: SatTrack's)" ASK-LINE 0= IF 2DROP EXIT THEN
-  TRIM DUP 0= IF 2DROP SATTRACK-QTH IF TO FROM-LON TO FROM-LAT TRUE TO HAVE-FROM 0 FROM-NAME C! SAVE-PLACES THEN EXIT THEN
+  S" From where? Locator or lat lon (Enter: My station):" ASK-LINE 0= IF 2DROP EXIT THEN
+  TRIM DUP 0= IF 2DROP STATION-LOAD MY-QTH IF TO FROM-LON TO FROM-LAT TRUE TO HAVE-FROM 0 FROM-NAME C! SAVE-PLACES THEN EXIT THEN
   PLACE? IF TO FROM-LON TO FROM-LAT TRUE TO HAVE-FROM  NAME$ COUNT FROM-NAME 32 PLACE-MAX SAVE-PLACES THEN ;
 : SET-FLUX ( -- )
   S" Today's solar flux (10.7 cm), such as 140:" ASK-NUMBER IF
     0E0 FMAX TO SOLAR-FLUX  S" typed" FLUX-WHEN 24 PLACE-MAX  FALSE TO USE-SSN? SAVE-SOLAR SAVE-PLACES THEN ;
 : SET-SSN ( -- )
-  S" The sunspot number (smoothed, for the month), such as 80:" ASK-NUMBER IF
+  S" Sunspot number (smoothed, for the month), say 80:" ASK-NUMBER IF
     0E0 FMAX TO SOLAR-SSN  S" typed" SSN-WHEN 12 PLACE-MAX  TRUE TO USE-SSN? SAVE-SOLAR SAVE-PLACES THEN ;
 : SET-DATE ( -- )
   S" The month and day, such as 6 21 (Enter: today):" ASK-LINE 0= IF 2DROP EXIT THEN
@@ -303,7 +305,7 @@ CREATE BAND-NAMES  S" 160 80  60  40  30  20  17  15  12  10  6   " DUP C, HERE 
   S" Left/Right  the hour (UTC)" PAGE-LINE
   S" T           the place to reach: a locator (JO01)," PAGE-LINE
   S"             latitude and longitude, or a city" PAGE-LINE
-  S" F           where you are (Enter: SatTrack's)" PAGE-LINE
+  S" F           where you are (Enter: My station)" PAGE-LINE
   S" U           solar data from NOAA (Pico 2 W)" PAGE-LINE
   S" S, N        type the solar flux, the sunspot number" PAGE-LINE
   S" M           predict from today's flux, or from the" PAGE-LINE
@@ -321,7 +323,7 @@ CREATE BAND-NAMES  S" 160 80  60  40  30  20  17  15  12  10  6   " DUP C, HERE 
   CLEAR-KNOWN
   S" apps/radio/solar.txt" ['] SOLAR-LINE READ-LINES
   S" apps/radio/muf.cfg" ['] PLACE-LINE READ-LINES
-  HAVE-FROM 0= IF SATTRACK-QTH IF TO FROM-LON TO FROM-LAT TRUE TO HAVE-FROM THEN THEN
+  HAVE-FROM 0= IF STATION-LOAD MY-QTH IF TO FROM-LON TO FROM-LAT TRUE TO HAVE-FROM THEN THEN
   CLOCK-SET? IF UTC-TIME&DATE 2DROP DROP NIP NIP ELSE 12 THEN TO HOUR
   APP-SCREEN
   BEGIN

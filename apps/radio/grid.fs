@@ -5,6 +5,7 @@
 
 REQUIRE apps/lib/form.fs
 REQUIRE apps/lib/maidenhead.fs
+REQUIRE apps/lib/station.fs
 DECIMAL
 
 1 CONSTANT G-FROM  2 CONSTANT G-TO
@@ -136,7 +137,7 @@ FVALUES MIDNIGHT T-LO T-HI RISE SET
   S" Type each place as a Maidenhead locator (FN31pr," PAGE-LINE
   S" JO01) or a latitude and longitude in degrees:" PAGE-LINE
   S" 41.73,-72.71 or 41.73N 72.71W (south and west are" PAGE-LINE
-  S" negative). From starts at SatTrack's location." PAGE-LINE  S" " PAGE-LINE
+  S" negative). From starts at My station's grid square." PAGE-LINE  S" " PAGE-LINE
   S" Distances are along the great circle, on a sphere" PAGE-LINE
   S" of radius 6371 km; bearings are from true north." PAGE-LINE
   S" The long path goes the other way round the world." PAGE-LINE
@@ -171,7 +172,7 @@ FVALUES MIDNIGHT T-LO T-HI RISE SET
   S" Sunset at To" S" " ['] $HHMM OUT-ROW
   S" Sun now at To" S" " ['] $NOW2 OUT-ROW
   FROM$ C@ 0= IF
-    SATTRACK-QTH IF 6 LATLON>GRID FROM$ 24 PLACE-MAX  0E0 G-FROM PRESET THEN
+    STATION-LOAD MY-QTH IF 6 LATLON>GRID FROM$ 24 PLACE-MAX  0E0 G-FROM PRESET THEN
   THEN
   ['] GRID-HELP IS SHEET-HELP ;
 : GRID ( -- )  GRID-SHEET  ['] GRID-WORK RUN-SHEET ;

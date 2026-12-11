@@ -51,4 +51,9 @@ apps/office/recent-text.txt
 apps/office/recent-sheet.txt
 apps/office/recent.txt
 apps/world/clocks.txt
+apps/net/terminal.cfg
+apps/net/known_hosts
+/zip.tmp
+/drawing.bmp
+/piano.mid
 *~

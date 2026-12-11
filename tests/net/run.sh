@@ -1,13 +1,15 @@
 #!/bin/sh
 # Network tests for CalcForth: the host-net build against local servers
 # on a TAP interface.  Needs root (TAP device, ports 53, 123 and 443),
-# openssl and python3.   tests/net/run.sh build/host-net/calcforth
+# openssl and python3 (with the cryptography package, for the SSH server).
+#   tests/net/run.sh build/host-net/calcforth
 set -e
 FORTH=$(realpath "$1")
 cd "$(dirname "$(realpath "$0")")"
 WORK=$(mktemp -d)
 cp ./*.py ./*.fs "$WORK"/
 cp ../../examples/weather.fs ../../examples/selftest.fs ../../examples/hello-net.fs "$WORK"/
+cp -r ../../apps "$WORK"/
 cd "$WORK"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 \
     -subj "/CN=test.lan" -addext "subjectAltName=DNS:test.lan,IP:10.77.0.1" 2>/dev/null
@@ -35,9 +37,13 @@ printf 'S" CalcLab" S" forth2012" WIFI-CONNECT THROW\nINCLUDE weather.fs\nS" 38.
 "$FORTH" -q w.fs < /dev/null > w.out 2>&1 || true
 check "weather example" w.out "Weather at 38.90, -77.04" "humidity 87 %" "Rain"
 python3 drive.py "$FORTH" > drive.out 2>&1 || true
-check "telnet, TCP server, WGET, CURL" drive.out "21 passed, 0 failed"
+check "telnet, TCP server, WGET, CURL" drive.out "23 passed, 0 failed"
 python3 rejoin.py "$FORTH" > rejoin.out 2>&1 || true
 check "rejoining a lost network" rejoin.out "rejoin PASS"
+python3 terminal_drive.py "$FORTH" > term.out 2>&1 || true
+check "the Terminal app over telnet and SSH" term.out "9 passed, 0 failed"
+python3 ssh_check.py "$FORTH" > ssh.out 2>&1 || true
+check "SSH: keys, ciphers, logging in, a shell" ssh.out "5 passed, 0 failed"
 "$FORTH" -q selftest-net.fs < /dev/null > st.out 2>&1 || true
 check "self-test with the network" st.out " 0 failed"
 echo "$fails failed"

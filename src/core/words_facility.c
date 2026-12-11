@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include <stdio.h>
+#include <string.h>
 #include "forth.h"
 #include "hal.h"
 #include "console.h"
@@ -94,6 +95,12 @@ static void w_tz(void) {
     const char *s = (const char *)pop();
     if (u < 0 || clock_set_rule(s, (size_t)u))
         forth_throw_msg(ERR_ARG_TYPE, "unknown time zone (try a rule such as EST5EDT,M3.2.0,M11.1.0)");
+}
+/* TZ-NAME ( n -- c-addr u ): the n-th place TZ knows by name; 0 0 past the last */
+static void w_tz_name(void) {
+    const char *z = clock_zone_name((int)pop());
+    push((cell)z);
+    push(z ? (cell)strlen(z) : 0);
 }
 static void w_tz_fetch(void) {
     const char *r = clock_rule();
@@ -209,6 +216,7 @@ const cword_t facility_words[] = {
     {"TIMEZONE@", w_timezone_fetch, 0},
     {"TZ", w_tz, 0},
     {"TZ@", w_tz_fetch, 0},
+    {"TZ-NAME", w_tz_name, 0},
     {"UTC-TIME&DATE", w_utc_time_and_date, 0},
     {"CLOCK-SET?", w_clock_set_q, 0},
     {"BEGIN-STRUCTURE", w_begin_structure, 0},

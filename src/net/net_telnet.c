@@ -32,6 +32,7 @@ static bool last_cr;
 static uint8_t out[OUTSZ];
 static int out_head, out_count;
 static bool kick; /* close once the pending output has gone */
+static struct pbuf *held; /* what the client sent that the console has not taken yet */
 
 static void status(void) {
     if (io_idle()) sys_status_update();
@@ -67,6 +68,10 @@ static void detach(void) {
     remote_console = false;
     authed = false;
     out_count = 0;
+    if (held) {
+        pbuf_free(held);
+        held = NULL;
+    }
     status();
 }
 
@@ -152,6 +157,30 @@ static void in_byte(uint8_t b) {
     }
 }
 
+/* The client's bytes, as far as the console has room for them.  The rest
+ * waits, and TCP holds the client back meanwhile (its window fills), so a
+ * long paste into a busy PicoCalc arrives whole. */
+static void take_input(void) {
+    u16_t n = 0;
+    while (held && n < held->tot_len && (!authed || io_serial_room() > 0)) in_byte(pbuf_get_at(held, n++));
+    if (!held || !n) return;
+    held = pbuf_free_header(held, n);
+    if (cpcb) altcp_recved(cpcb, n);
+}
+
+/* Data that has to wait is copied out of the network's receive buffers,
+ * which are few and needed for everything else. */
+static struct pbuf *to_ram(struct pbuf *p) {
+    for (struct pbuf *q = p; q; q = q->next)
+        if (pbuf_get_allocsrc(q) == PBUF_TYPE_ALLOC_SRC_MASK_STD_MEMP_PBUF_POOL) {
+            struct pbuf *c = pbuf_clone(PBUF_RAW, PBUF_RAM, p);
+            if (!c) return p;
+            pbuf_free(p);
+            return c;
+        }
+    return p;
+}
+
 static err_t client_recv(void *arg, struct altcp_pcb *pcb, struct pbuf *p, err_t err) {
     if (!p) {
         /* the client went away */
@@ -167,10 +196,17 @@ static err_t client_recv(void *arg, struct altcp_pcb *pcb, struct pbuf *p, err_t
         }
         return ERR_OK;
     }
-    for (struct pbuf *q = p; q; q = q->next)
-        for (u16_t i = 0; i < q->len; i++) in_byte(((uint8_t *)q->payload)[i]);
-    altcp_recved(pcb, p->tot_len);
-    pbuf_free(p);
+    if (pcb != cpcb) { /* not the console's client (any more) */
+        altcp_recved(pcb, p->tot_len);
+        pbuf_free(p);
+        return ERR_OK;
+    }
+    if (held)
+        pbuf_cat(held, to_ram(p)); /* behind what already waits */
+    else
+        held = p;
+    take_input();
+    if (held) held = to_ram(held);
     flush_out();
     return ERR_OK;
 }
@@ -262,6 +298,7 @@ bool telnet_connected(void) { return cpcb && authed; }
 
 void telnet_poll(void) {
     if (!cpcb) return;
+    if (held) take_input();
     if (out_count) flush_out();
     if (kick && !out_count) drop_client();
 }

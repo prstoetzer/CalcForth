@@ -76,7 +76,7 @@ FVALUES W RS RL XL TT DD XX BB
 : LMATCH-SHEET ( -- )   \ set up the sheet
   S" L-network matching" NEW-SHEET
   S" The load, the source and the frequency:" HEAD-ROW
-  S" Frequency" S" Hz" 7 SIG IN-ROW
+  S" Frequency" 7 RF-ROW
   S" Source resistance" OHM$ 4 SIG IN-ROW
   S" Load resistance" OHM$ 4 SIG IN-ROW
   S" Load reactance" OHM$ 4 SIG IN-ROW

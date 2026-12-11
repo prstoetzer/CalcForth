@@ -80,7 +80,7 @@ DECIMAL
 : MAG$ ( tenths -- c-addr u )  10 /MOD <$ N>$ $+ [CHAR] . $C+ N>$ $+ $> ;
 : Q-ROW ( ix row sel? -- )
   {: ix row sel :}
-  $CLEAR ix Q-MAG MAG$ 4 $RIGHT BL $C+ ix Q-WHEN AGE$ 4 $RIGHT S"  ago " $+ ix Q-PLACE 38 MIN $+
+  $CLEAR ix Q-MAG MAG$ 4 $RIGHT BL $C+ <$ ix Q-WHEN AGO+ $> 8 $RIGHT BL $C+ ix Q-PLACE 38 MIN $+
   sel IF CYAN TEXT-BG ! BLACK ELSE BLACK TEXT-BG ! ix Q-DEPTH DEPTH-COLOR THEN COLOR
   0 row 53 $AT-FIELD  BLACK TEXT-BG ! ;
 : LIST-VIEW ( -- )
@@ -91,7 +91,7 @@ DECIMAL
   21 0 DO TOP I + #Q < 0= IF LEAVE THEN  TOP I + 2 I + TOP I + SEL = Q-ROW LOOP ;
 : QUAKE-DOT ( i -- )   \ a ring as big as the magnitude, coloured by depth
   DUP Q-DEPTH DEPTH-COLOR COLOR  DUP Q-LAT DUP Q-LON LL>XY ROT Q-MAG 10 / 1 MAX CIRCLE ;
-: MAP-VIEW ( -- )
+: WORLD-VIEW ( -- )
   1 22 CLEAR-ROWS  0 14 320 160 MAP-AT  DRAW-WORLD
   #Q 0 ?DO #Q 1- I - QUAKE-DOT LOOP
   HOME? IF CYAN COLOR HOME-LAT HOME-LON 2 MAP-DOT THEN
@@ -100,21 +100,35 @@ DECIMAL
   7 0 DO I #Q < IF I 15 I + I SEL = Q-ROW THEN LOOP ;
 : DRAW ( -- )
   <$ S" Earthquakes: " $+ FEED-NAME $+ $> TITLE-BAR
-  VIEW IF LIST-VIEW ELSE MAP-VIEW THEN
+  VIEW IF LIST-VIEW ELSE WORLD-VIEW THEN
   BLACK TEXT-BG ! GRAY COLOR
   $CLEAR #Q N>$ $+ ORDER IF S"   strongest first" ELSE S"   newest first" THEN $+
-  FETCHED IF S"   fetched " $+ FETCHED AGE$ $+ S"  ago" $+ THEN
+  FETCHED IF S"   fetched " $+ FETCHED AGO+ THEN
   WHY C@ IF S"   " $+ WHY COUNT $+ THEN  0 23 53 $AT-FIELD
   S" U update, F feed, Tab view, O order, Enter, Esc" KEY-BAR ;
+: DEG+ ( F: degrees -- ) ( plus minus -- )   \ add 12.34 N, or S, to the string
+  FDUP F0< IF NIP ELSE DROP THEN >R  FABS 2 F>$ $+ BL $C+ R> $C+ ;
+: CLAMP ( n lo hi -- n' )  ROT MIN MAX ;
+: EPICENTRE ( ix -- )   \ a dot coloured by depth, ringed
+  DUP Q-DEPTH DEPTH-COLOR COLOR  DUP Q-LAT Q-LON LL>XY 2DUP 3 FILL-CIRCLE  WHITE COLOR 7 CIRCLE ;
+: QUAKE-MAP ( ix -- )   \ the land 40 degrees across around a quake, with the borders
+  0 108 320 160 MAP-AT
+  DUP Q-LON 10E0 F* F>S 200 -  -1800 1400 CLAMP
+  OVER Q-LAT 10E0 F* F>S 100 +  -700 900 CLAMP  400 200 MAP-VIEW
+  NAVY COLOR MAP-X MAP-Y MAP-W MAP-H FILL-RECT  DARK-GRAY COLOR 10 DRAW-GRID
+  GRAY COLOR S" apps/world/borders.dat" DRAW-FILE  GREEN COLOR S" apps/world/coast.dat" DRAW-FILE
+  HOME? IF HOME-LAT HOME-LON LL>XY 2DUP ON-MAP? IF CYAN COLOR 2 FILL-CIRCLE ELSE 2DROP THEN THEN
+  EPICENTRE  MAP-WHOLE ;
 : DETAILS ( -- )
   #Q 0= IF EXIT THEN  SEL {: ix :}
   <$ S" Magnitude " $+ ix Q-MAG MAG$ $+ $> TEXT-PAGE
   ix Q-PLACE PAGE-LINE
-  <$ ix Q-WHEN DUP SECS>DAYS DATE$ $+ BL $C+ HH:MM$ $+ S"  UTC, " $+ ix Q-WHEN AGE$ $+ S"  ago" $+ $> PAGE-LINE
-  <$ ix Q-LAT 2 F>$ $+ S" , " $+ ix Q-LON 2 F>$ $+ S"   " $+ ix Q-DEPTH N>$ $+ S"  km deep" $+ $> PAGE-LINE
+  <$ ix Q-WHEN DUP SECS>DAYS DATE$ $+ BL $C+ HH:MM$ $+ S"  UTC, " $+ ix Q-WHEN AGO+ $> PAGE-LINE
+  <$ ix Q-LAT [CHAR] N [CHAR] S DEG+ S"   " $+ ix Q-LON [CHAR] E [CHAR] W DEG+
+  S" , " $+ ix Q-DEPTH N>$ $+ S"  km deep" $+ $> PAGE-LINE
   HOME? IF <$ HOME-LAT HOME-LON ix Q-LAT ix Q-LON GC-DIST 0 F>$ $+ S"  km from you" $+ $> PAGE-LINE THEN
-  ix Q-TSUNAMI? IF S" " PAGE-LINE S" A tsunami is possible: see tsunami.gov" PAGE-LINE THEN
-  WAIT-PAGE ;
+  ix Q-TSUNAMI? IF ORANGE COLOR S" A tsunami is possible: see tsunami.gov" PAGE-LINE THEN
+  ix QUAKE-MAP  WAIT-PAGE ;
 : QUAKES-HELP ( -- )
   S" Earthquakes" TEXT-PAGE
   S" Earthquakes from the US Geological Survey's feeds" PAGE-LINE

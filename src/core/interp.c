@@ -9,6 +9,9 @@
 #include <ctype.h>
 #include "forth.h"
 #include "hal.h"
+#include "console.h"
+
+extern bool io_raw_keys; /* io.c: RAW-KEYS */
 
 static char linebufs[MAX_INPUT_NEST][LINEBUF_SIZE];
 extern int find_local(const char *name, cell len);
@@ -494,6 +497,13 @@ const char *throw_message(cell code) {
     case -322: return "no Wi-Fi on this board";
     case -323: return "connection closed";
     case -324: return "port already in use";
+    case -330: return "not a sound file CalcForth can play";
+    case -331: return "not a picture CalcForth can read";
+    case -332: return "a kind of picture CalcForth does not show";
+    case -340: return "no SSH method both ends know";
+    case -341: return "SSH login refused";
+    case -342: return "SSH host key does not check out";
+    case -343: return "SSH protocol error";
     case -61: return "RESIZE";
     case -62: return "CLOSE-FILE";
     case -63: return "CREATE-FILE";
@@ -590,7 +600,7 @@ void print_error(cell code) {
             snprintf(buf, sizeof buf, "error %ld", (long)code);
             forth_puts(buf);
         }
-        if (vm.abort_msg && code != ERR_ABORTQ && (code <= -256 || code >= 0 || code == ERR_UNSUPPORTED)) {
+        if (vm.abort_msg && code != ERR_ABORTQ) {
             forth_puts(": ");
             forth_type(vm.abort_msg, vm.abort_len);
         }
@@ -658,6 +668,10 @@ void quit_loop(void) {
             vm.err_word = NULL;
             vm.break_flag = 0;
             vm.nlocals = 0;
+            /* a program stopped while it was another computer's terminal
+             * (TERMINAL-MODE, RAW-KEYS) leaves the prompt as it should be */
+            if (con_term_mode() != 0) con_set_term(0);
+            io_raw_keys = false;
             hal_error_hook(code);
         }
     }

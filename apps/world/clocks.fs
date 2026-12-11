@@ -5,8 +5,8 @@
 \ list of over 500, D takes the chosen one off; Esc leaves. The cities are
 \ kept in apps/world/clocks.txt. The first line, Here, is the PicoCalc's
 \ own time: set its time zone with TZ (and the clock with SET-TIME, unless
-\ a Pico 2 W sets it from the Internet). SatTrack's location, if it has
-\ one, puts Here on the map.
+\ a Pico 2 W sets it from the Internet). The grid square in My station (or
+\ else SatTrack's location) puts Here on the map.
 \ The time zones' rules are those of the tz database (2026f) for the year
 \ ahead; a country that changes its rules later will be wrong after that.
 
@@ -15,6 +15,7 @@ REQUIRE apps/lib/time.fs
 REQUIRE apps/lib/segment.fs
 REQUIRE apps/lib/worldmap.fs
 REQUIRE apps/lib/maidenhead.fs
+REQUIRE apps/lib/station.fs
 DECIMAL
 
 \ ---------------------------------------------------------------- the cities
@@ -56,7 +57,7 @@ CREATE LINE-IN 130 ALLOT
 \ ---------------------------------------------------------------- times
 
 0 VALUE NOW-UTC     \ seconds since 1970, UTC, for this second's drawing
-0 VALUE HERE?       \ is SatTrack's location known?
+0 VALUE HERE?       \ is where we are known?
 FVALUES HERE-LAT HERE-LON SUN-LAT SUN-LON
 0 VALUE CHOSEN-CITY   \ 0 is Here, 1 the first city
 : #ROWS ( -- n )  #CITIES 1+ ;
@@ -94,8 +95,8 @@ FVALUES HERE-LAT HERE-LON SUN-LAT SUN-LON
   NAVY TEXT-BG ! WHITE COLOR  0 LOCAL-OF SECS>DAYS DATE$  53 OVER - 0 2SWAP AT-TEXT  BLACK TEXT-BG ! ;
 : DRAW-BIG ( -- )   \ the chosen city's time, big
   CHOSEN-CITY LOCAL-OF HMS$ {: a u :}
-  BLACK COLOR 0 14 320 36 FILL-RECT
-  26 34 5 6 SEG-SIZE  YELLOW COLOR  a u  320 a u SEG-WIDTH - 2/  14 SEG-TEXT DROP ;
+  BLACK COLOR 0 12 320 36 FILL-RECT   \ down to the name, on row 4, and not over it
+  26 32 5 6 SEG-SIZE  YELLOW COLOR  a u  320 a u SEG-WIDTH - 2/  14 SEG-TEXT DROP ;
 : DRAW-NAME ( -- )   \ the chosen city: where, which day, which zone
   CHOSEN-CITY LOCAL-OF {: t :}
   $CLEAR CHOSEN-CITY NAME-OF $+
@@ -120,6 +121,11 @@ FVALUES HERE-LAT HERE-LON SUN-LAT SUN-LON
   DARK-GRAY COLOR 30 DRAW-GRID  DARK-GREEN COLOR DRAW-COAST
   #ROWS 0 DO I CITY-DOT LOOP
   CHOSEN-CITY LABEL ;
+: ROW-ICON ( i row -- )   \ the Sun by day or the Moon by night, if we know where
+  OVER WHERE-OF 0= IF 2DROP EXIT THEN
+  12 * 6 + 311 SWAP {: i x y :}
+  i CHOSEN-CITY = IF BLACK COLOR x y 5 FILL-CIRCLE THEN  BLACK TEXT-BG !   \ on a cyan row, a black badge
+  DAY? x y ROT IF SUN-ICON ELSE MOON-ICON THEN ;
 : LIST-LINE ( i -- )   \ row i of the list, if it is on the screen
   DUP LIST-FIRST - DUP 0 LIST-SHOWN WITHIN 0= IF 2DROP EXIT THEN LIST-ROW1 + {: i row | t :}
   i LOCAL-OF TO t
@@ -129,8 +135,7 @@ FVALUES HERE-LAT HERE-LON SUN-LAT SUN-LON
   i ABBR-OF 7 MIN $+ 39 $PAD
   i IF t 0 LOCAL-OF - AHEAD$ $+ THEN
   0 row 53 $AT-FIELD
-  i WHERE-OF IF FOVER FOVER DAY? 318 row 12 * 6 + ROT IF SUN-ICON ELSE MOON-ICON THEN FDROP FDROP THEN
-  BLACK TEXT-BG ! ;
+  i row ROW-ICON  BLACK TEXT-BG ! ;
 : DRAW-LIST ( -- )
   LIST-ROW1 24 CLEAR-ROWS  #ROWS 0 DO I LIST-LINE LOOP ;
 : KEYS ( -- )  S" Up/Down choose, A add a city, D take it off, Esc" KEY-BAR ;
@@ -162,7 +167,7 @@ FVALUES HERE-LAT HERE-LON SUN-LAT SUN-LON
   0 row 53 $AT-FIELD ;
 : ADD-CITY ( -- )
   #CITIES #CITY-MAX = IF S" There are 16 cities: take one off first -- any key" NOTE-BAR GETKEY DROP EXIT THEN
-  S" Add which city? (part of its name, or of its country's)" ASK-LINE 0= IF 2DROP EXIT THEN
+  S" Add which city? (part of its name or its country's)" ASK-LINE 0= IF 2DROP EXIT THEN
   TRIM DUP 0= IF 2DROP EXIT THEN
   #MATCH-MAX /CITY * ALLOCATE IF DROP 2DROP EXIT THEN TO MATCHES
   FIND-CITIES
@@ -198,7 +203,7 @@ VARIABLE LAST-SECOND   VARIABLE LAST-MINUTE
   BEGIN INKEY ?DUP 0= WHILE TICK 20 MS REPEAT ;
 : CLOCKS ( -- )
   LOAD-CLOCKS  0 TO CHOSEN-CITY 0 TO LIST-FIRST
-  SATTRACK-QTH DUP TO HERE? IF TO HERE-LON TO HERE-LAT THEN
+  STATION-LOAD  MY-QTH DUP TO HERE? IF TO HERE-LON TO HERE-LAT THEN
   APP-SCREEN
   BEGIN
     CLOCK-SCREEN  UNIX-NOW LAST-SECOND !  UNIX-NOW 60 / LAST-MINUTE !

@@ -7,6 +7,8 @@
  */
 #include <string.h>
 #include "pico/cyw43_arch.h"
+#include "pico/cyw43_driver.h"
+#include "hardware/clocks.h"
 #include "lwip/netif.h"
 #include "net.h"
 
@@ -18,6 +20,12 @@ bool wifi_hw_ready(void) { return ready; }
 
 int wifi_hw_init(const char cc[2]) {
     if (ready) return 0;
+#if CYW43_PIO_CLOCK_DIV_DYNAMIC
+    /* the radio's SPI bus runs at the system clock / (2 x divider): keep it
+     * at 37.5 MHz or below whatever OPTION CPU-SPEED chose */
+    uint32_t div = (clock_get_hz(clk_sys) + 74999999u) / 75000000u;
+    cyw43_set_pio_clkdiv_int_frac8(div < 1 ? 1 : div, 0);
+#endif
     if (cyw43_arch_init_with_country(CYW43_COUNTRY(cc[0], cc[1], 0))) return ERR_NO_WIFI;
     ready = true;
     return 0;

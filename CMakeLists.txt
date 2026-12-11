@@ -67,6 +67,8 @@ if (PICO_CYW43_SUPPORTED)
 endif()
 
 if (PICO_PLATFORM MATCHES "rp2350")
+    # MP3 needs the RP2350's floating-point unit
+    target_compile_definitions(calcforth PRIVATE CALCFORTH_MP3=1)
     if (CALCFORTH_NET)
         # lwIP, mbedTLS and the radio driver need about 130 KB of RAM
         set(DICT_KB 192)
@@ -98,7 +100,8 @@ if (CALCFORTH_NET)
     file(GLOB NET_SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/net/*.c)
     target_sources(calcforth PRIVATE ${NET_SOURCES})
     target_include_directories(calcforth PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/net)
-    target_compile_definitions(calcforth PRIVATE CALCFORTH_NET=1 CYW43_HOST_NAME=\"picocalc\")
+    # CYW43_PIO_CLOCK_DIV_DYNAMIC: the radio's bus clock follows OPTION CPU-SPEED
+    target_compile_definitions(calcforth PRIVATE CALCFORTH_NET=1 CYW43_HOST_NAME=\"picocalc\" CYW43_PIO_CLOCK_DIV_DYNAMIC=1)
     target_link_libraries(calcforth pico_cyw43_arch_lwip_poll pico_lwip_mbedtls pico_mbedtls)
 endif()
 
@@ -106,11 +109,13 @@ target_compile_definitions(calcforth PRIVATE
     FORTH_DICT_SIZE=${DICT_KB}*1024
     FORTH_HEAP_SIZE=${HEAP_KB}*1024
     PICO_STACK_SIZE=0x1000
+    PICO_FLASH_ASSUME_CORE1_SAFE=1
     PICO_STDIO_USB_CONNECTION_WITHOUT_DTR=0
     PICO_STDIO_DEFAULT_CRLF=0
     PICO_STDIO_USB_STDOUT_TIMEOUT_US=20000)
 
-target_compile_options(calcforth PRIVATE -O2 -Wall -Wno-unused-parameter -Wno-sign-compare)
+# -fwrapv: signed arithmetic wraps, as Forth's does (and a damaged picture's sums may)
+target_compile_options(calcforth PRIVATE -O2 -Wall -Wno-unused-parameter -Wno-sign-compare -fwrapv)
 if (CALCFORTH_STACK_USAGE) # -DCALCFORTH_STACK_USAGE=1 writes .su files for checking stack depth
     target_compile_options(calcforth PRIVATE -fstack-usage)
 endif()
@@ -126,6 +131,9 @@ target_link_libraries(calcforth
     hardware_adc
     hardware_watchdog
     hardware_clocks
+    hardware_flash
+    hardware_vreg
+    pico_flash
     hardware_sync)
 
 pico_enable_stdio_usb(calcforth 1)
@@ -134,6 +142,6 @@ pico_enable_stdio_uart(calcforth 0)
 pico_set_printf_implementation(calcforth compiler)
 pico_set_program_name(calcforth "CalcForth")
 pico_set_program_description(calcforth "Forth-2012 system for the ClockworkPi PicoCalc")
-pico_set_program_version(calcforth "1.2.4")
+pico_set_program_version(calcforth "1.2.5")
 set_target_properties(calcforth PROPERTIES OUTPUT_NAME ${OUTNAME})
 pico_add_extra_outputs(calcforth)

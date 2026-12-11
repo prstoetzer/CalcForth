@@ -154,23 +154,24 @@ CREATE PSK-LN 82 ALLOT
   1- SEL MIN 0 MAX TO SEL
   SEL TOP < IF SEL TO TOP THEN  SEL TOP 21 + < 0= IF SEL 20 - TO TOP THEN
   21 0 DO TOP I + NTH-SHOWN DUP 0< IF DROP LEAVE THEN  2 I + TOP I + SEL = REP-ROW LOOP ;
-: MAP-VIEW ( -- )
+: WORLD-VIEW ( -- )
   1 22 CLEAR-ROWS  0 14 320 160 MAP-AT  DRAW-WORLD
   #REPS 0 ?DO I SHOWN? I R-GRID NIP AND IF I R-BAND BAND-COLOR COLOR I R-LAT I R-LON 2 MAP-DOT THEN LOOP
   HOME? IF CYAN COLOR HOME-LAT HOME-LON 3 MAP-DOT THEN
   7 0 DO I NTH-SHOWN DUP 0< IF DROP LEAVE THEN 15 I + FALSE REP-ROW LOOP ;
 : DRAW ( -- )
   <$ S" PSKReporter: " $+ WHO COUNT $+ S" , the last " $+ SPAN$ $+ $> TITLE-BAR
-  VIEW CASE 0 OF BANDS-VIEW ENDOF 1 OF LIST-VIEW ENDOF MAP-VIEW ENDCASE
+  VIEW CASE 0 OF BANDS-VIEW ENDOF 1 OF LIST-VIEW ENDOF WORLD-VIEW ENDCASE
   BLACK TEXT-BG ! GRAY COLOR
   $CLEAR #REPS N>$ $+ S"  reports   band: " $+ FILTER BAND$ $+
-  FETCHED IF S"    fetched " $+ FETCHED AGE$ $+ S"  ago" $+ THEN 0 23 53 $AT-FIELD
+  FETCHED IF S"    fetched " $+ FETCHED AGO+ THEN 0 23 53 $AT-FIELD
   WHY C@ VIEW 0<> AND #SHOWN AND IF ORANGE COLOR 0 22 WHY COUNT 53 MIN AT-TEXT THEN
   S" U update, C call, W time, Tab view, B band, Esc" KEY-BAR ;
 : PSK-HELP ( -- )
   S" PSKReporter" TEXT-PAGE
   S" Stations running FT8, CW skimmers and other digital" PAGE-LINE
-  S" receivers report what they decode to pskreporter.info." PAGE-LINE
+  S" receivers report what they decode to" PAGE-LINE
+  S" pskreporter.info." PAGE-LINE
   S" This shows who has reported your callsign (from My" PAGE-LINE
   S" station), or another (C), over the last 15 minutes," PAGE-LINE
   S" hour, 6 hours or day (W): the bands, then a list by" PAGE-LINE

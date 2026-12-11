@@ -1,7 +1,8 @@
 # Internet
 
 Programs that fetch from the Internet: the weather, news, stock prices,
-Wikipedia, a web browser for text and a Gopher client; the menu also
+Wikipedia, a web browser for text, a Gopher client, and a terminal for
+other computers (telnet and SSH); the menu also
 has the earthquakes from the World programs, and the space weather and
 spotting programs from the [Radio](../radio/README.md) programs. They need a Pico 2 W on Wi-Fi: set
 it up once with `WIFI-SETUP` at the prompt, and CalcForth joins the network
@@ -26,8 +27,8 @@ data is under CC BY 4.0). Keys: **1** now, **2** hours, **3** days (Left
 and Right go between them; Up and Down move in the lists), **L** a place,
 **U** units (°C or °F, km/h or mph, mm or inches), **R** fetch again. A
 place is a town's name (from Open-Meteo's list of places), a Maidenhead
-locator, or a latitude and longitude; Enter alone takes SatTrack's
-location. The forecast is fetched again when it is more than half an hour
+locator, or a latitude and longitude; Enter alone takes the grid square
+in the Radio menu's My station (or else SatTrack's location). The forecast is fetched again when it is more than half an hour
 old, and kept in `apps/net/weather.json`.
 
 ## News
@@ -107,3 +108,54 @@ search, **web** a web address, **bin** a file to save (Y saves it in
 to an address (`gopher://host:port/1selector`, where the 1 is the type: 1
 a menu, 0 a text), **H** goes home (gopher.floodgap.com), **A** adds a
 bookmark to `apps/net/gopher.bm` and **B** lists them.
+
+## Terminal
+
+| | |
+|---|---|
+| ![The connections (made-up ones)](images/terminal.png) | ![A connection](images/terminal-form.png) |
+
+`TERMINAL` uses another computer from the PicoCalc, over telnet, SSH or a
+plain TCP connection: a Unix shell, a bulletin board, a router's console.
+It shows the other computer's screen as a VT100 (with the xterm additions
+that programs such as `vi`, `top` and `mc` expect), a VT52, or a dumb
+terminal that just prints, using the console's terminal emulation (`TERMINAL-MODE`
+in the [manual](../../docs/MANUAL.md#terminal-emulation)): colours, line
+drawing and UTF-8 in the characters the fonts have.
+
+The first screen lists the connections kept: Enter connects, **N** makes a
+new one, **E** edits one, **D** deletes one, Esc leaves. A connection has a
+name, the computer's name or address, the port (23 for telnet, 22 for
+SSH), the protocol, the emulation, the size of the letters (small: 64
+columns and 40 rows; standard: 53 x 26; large: 40 x 20) and, for SSH, the
+user to log in as. In the form, Up and Down choose a field, Enter types
+into it, Left and Right change a choice, and F2 keeps the connection. They
+are kept in `apps/net/terminal.cfg`, a line each:
+`name|computer|port|protocol|emulation|letters|user`.
+
+In a session every key goes to the other computer, Esc and Ctrl-C
+included: the arrows, Home, End, Ins, Del, PgUp, PgDn and the function
+keys as xterm sends them (with Ctrl, Shift and Alt), or as a VT52's keys;
+a dumb terminal sends only characters. **Brk** (Shift+Esc) is the terminal's own:
+it offers **C** to carry on, **D** to disconnect and **L** to change the
+size of the letters, which tells the other computer the new number of
+rows and columns.
+
+- **Telnet** agrees the terminal's type (`XTERM`, `VT52` or `DUMB`) and
+  its size with the other computer, and echoes what is typed itself if
+  the other computer will not.
+- **Raw** connections send what is typed as it is, with CR LF at the end of
+  a line.
+- **SSH** (the firmware's [SSH client](../../docs/MANUAL.md#ssh)) logs in
+  with a password, typed when asked (it is not kept); three tries. The
+  first time it meets a computer it shows the computer's key, its type and
+  fingerprint, and asks whether to trust it: compare it with what the
+  computer's owner gives (`ssh-keygen -lf` on the computer itself). A
+  trusted key is kept in `apps/net/known_hosts`, a line for each computer
+  (`host` or `[host]:port`, then the key), and checked each time after.
+  If a computer's key has changed, the terminal says so and does not
+  connect: if you know why it changed, delete its line from that file.
+
+Telnet sends everything, passwords included, as it is typed, so use it
+only on a network you trust; SSH encrypts the whole session. The terminal
+needs a Pico 2 W.

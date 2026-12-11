@@ -13,7 +13,7 @@
 #include <setjmp.h>
 #include <string.h>
 
-#define CALCFORTH_VERSION "1.2.4"
+#define CALCFORTH_VERSION "1.2.5"
 
 /* ------------------------------------------------------------------ */
 /* Cell types                                                          */
@@ -127,7 +127,8 @@ enum {
     ERR_NET_DOWN = -310, ERR_NET_HOST = -311, ERR_NET_REFUSED = -312, ERR_NET_RESET = -313,
     ERR_NET_TIMEOUT = -314, ERR_TLS_HANDSHAKE = -315, ERR_TLS_VERIFY = -316, ERR_HTTP = -317,
     ERR_NET_NOMEM = -318, ERR_WIFI_AUTH = -319, ERR_WIFI_NONET = -320, ERR_WIFI_FAIL = -321,
-    ERR_NO_WIFI = -322, ERR_NET_CLOSED = -323, ERR_NET_INUSE = -324
+    ERR_NO_WIFI = -322, ERR_NET_CLOSED = -323, ERR_NET_INUSE = -324,
+    ERR_SSH_ALGO = -340, ERR_SSH_AUTH = -341, ERR_SSH_HOSTKEY = -342, ERR_SSH_PROTOCOL = -343
 };
 
 /* ------------------------------------------------------------------ */
@@ -464,6 +465,7 @@ void files_init(void);
 void close_all_files(void);
 int  read_line_from(cell fid, char *buf, cell max, cell *len, bool *eof);
 int  file_read(cell fid, void *buf, cell n, cell *got);
+int  file_write(cell fid, const void *buf, cell n);
 bool file_valid(cell fid);
 uint64_t file_tell(cell fid);
 int  file_seek(cell fid, uint64_t pos);

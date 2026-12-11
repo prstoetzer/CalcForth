@@ -59,10 +59,40 @@ void host_tty_raw(void) {
     tcsetattr(0, TCSANOW, &t);
 }
 
+/* ---- the sample engine: no sound here; the time passes as on the PicoCalc,
+ * the mixer running for each stretch of it (its output is thrown away) */
+#include "sound.h"
+static bool host_sound_on;
+static uint64_t host_sound_t;
+bool hal_sound_start(uint32_t *rate) {
+    *rate = 44100;
+    host_sound_on = true;
+    host_sound_t = hal_us();
+    return true;
+}
+void hal_sound_stop(void) { host_sound_on = false; }
+uint32_t hal_sound_lock(void) { return 0; }
+void hal_sound_unlock(uint32_t saved) { (void)saved; }
+static void host_sound_tick(void) {
+    snd_service();
+    if (!host_sound_on) return;
+    uint64_t now = hal_us();
+    uint64_t frames = (now - host_sound_t) * 44100 / 1000000;
+    if (frames > 4410) frames = 4410, host_sound_t = now; /* asleep a while: do not catch up */
+    else host_sound_t += frames * 1000000 / 44100;
+    static int16_t scratch[2 * 512];
+    while (frames > 0) {
+        int n = frames > 512 ? 512 : (int)frames;
+        snd_render(scratch, n);
+        frames -= (uint64_t)n;
+    }
+}
+
 void hal_poll(void) {
     extern void music_service(void);
     extern void host_poll_hook(void);
     music_service();
+    host_sound_tick();
     host_poll_hook();
 #ifdef CALCFORTH_NET
     extern void net_poll(void);
@@ -74,8 +104,11 @@ void hal_poll(void) {
         struct timeval tv = {0, 0};
         FD_ZERO(&fs);
         FD_SET(0, &fs);
-        if (select(1, &fs, NULL, NULL, &tv) > 0) {
-            ssize_t n = read(0, b, sizeof b);
+        /* no more than the console can keep: the rest waits in the terminal */
+        int room = io_serial_room();
+        if (room > (int)sizeof b) room = (int)sizeof b;
+        if (room > 0 && select(1, &fs, NULL, NULL, &tv) > 0) {
+            ssize_t n = read(0, b, (size_t)room);
             for (ssize_t i = 0; i < n; i++) io_serial_rx(b[i]);
         }
     }
@@ -146,6 +179,10 @@ static void out_byte(int b) {
 
 void hal_serial_putc(int c) {
     c &= 0xFF;
+    if (serial_raw) { /* TERMINAL-MODE: another computer's bytes, as they came */
+        out_byte((uint8_t)c);
+        return;
+    }
     if (c == '\n') {
         if (serial_echo) {
             if (host_interactive) putchar('\r');
@@ -393,6 +430,54 @@ int hal_kbd_backlight(int level) {
     if (level >= 0) kbl = level;
     return kbl;
 }
+/* ---------------- OPTION's settings: kept in a file ---------------- */
+/* $CALCFORTH_OPTIONS names it (the tests use a scratch file), else ~/.calcforth-options */
+static const char *options_path(void) {
+    static char path[512];
+    const char *e = getenv("CALCFORTH_OPTIONS");
+    if (e && *e) return e;
+    const char *home = getenv("HOME");
+    snprintf(path, sizeof path, "%s/.calcforth-options", home && *home ? home : ".");
+    return path;
+}
+
+bool hal_options_read(void *buf, size_t n) {
+    FILE *f = fopen(options_path(), "rb");
+    if (!f) return false;
+    size_t got = fread(buf, 1, n, f);
+    fclose(f);
+    return got == n;
+}
+
+int hal_options_write(const void *buf, size_t n) {
+    FILE *f = fopen(options_path(), "wb");
+    if (!f) return ERR_WRITE_FILE;
+    bool ok = fwrite(buf, 1, n, f) == n;
+    if (fclose(f)) ok = false;
+    return ok ? 0 : ERR_WRITE_FILE;
+}
+
+/* The host keeps CPU-SPEED but runs at its own speed; it answers as an
+ * RP2040 would, so the Settings app can be tried here. */
+int hal_cpu_mhz(void) { return 0; }
+int hal_cpu_mhz_standard(void) { return 125; }
+int hal_cpu_mhz_max(void) { return 250; }
+int hal_cpu_mhz_refused(void) { return 0; }
+bool hal_cpu_mhz_possible(int mhz) { /* the Pico SDK's check_sys_clock_khz with a 12 MHz crystal */
+    if (mhz <= 0) return false;
+    for (int fb = 320; fb >= 16; fb--) {
+        int vco = 12 * fb;
+        if (vco < 750 || vco > 1600) continue;
+        for (int p1 = 7; p1 >= 1; p1--)
+            for (int p2 = p1; p2 >= 1; p2--)
+                if (vco % (p1 * p2) == 0 && vco / (p1 * p2) == mhz) return true;
+    }
+    return false;
+}
+void hal_lcd_khz(uint32_t khz) { (void)khz; }
+void hal_serial_baud(uint32_t baud) { (void)baud; }
+void hal_usb_echo(bool on) { (void)on; }
+
 bool hal_power_off(int d) {
     (void)d;
     return false;

@@ -133,6 +133,14 @@ CREATE NUMBUF 40 ALLOT
   OVER C@ [CHAR] m = IF 2DROP TRUE EXIT THEN                   \ m alone: metres
   2DROP FDROP a u SI>F ;
 
+\ A radio frequency in hertz, typed as a ham would: a plain number is in MHz
+\ (14.2), unless it is 100000 or more (14200000, in hertz); a prefix says
+\ otherwise (7125k, 2.4G, 14.2M)
+: RF>F ( c-addr u -- flag ) ( F: -- hz | )
+  TRIM 2DUP NUM-END OVER = IF
+    SI>F DUP IF FDUP FABS 1E5 F< IF 1E6 F* THEN THEN EXIT THEN
+  SI>F ;
+
 \ ---------------------------------------------------------------- decibels
 
 : >DB ( F: power-ratio -- dB )   FLOG 10E0 F* ;

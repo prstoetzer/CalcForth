@@ -127,7 +127,7 @@ CREATE EME-LN 82 ALLOT
   2DUP GRID>LATLON IF TO DX-LON TO DX-LAT 32 MIN DX-NAME 34 PLACE-MAX TRUE TO DX? SAVE-EME EXIT THEN
   2DUP CTY-FIND IF CTY-LAT TO DX-LAT CTY-LON TO DX-LON 32 MIN DX-NAME 34 PLACE-MAX TRUE TO DX?
     SAVE-EME EXIT THEN
-  2DROP S" Not a grid square, and not a call in cty.dat -- any key" NOTE-BAR GETKEY DROP ;
+  2DROP S" Not a grid square or a call in cty.dat -- any key" NOTE-BAR GETKEY DROP ;
 : EME-HELP ( -- )
   S" Moonbounce" TEXT-PAGE
   S" The Moon's azimuth and elevation, for you (from the" PAGE-LINE

@@ -29,6 +29,7 @@ bool hal_read_line(char *buf, cell max, cell *len); /* non-interactive input */
 void hal_serial_putc(int c);
 void hal_serial_flush(void);
 extern bool serial_echo;               /* mirror console output to serial */
+extern bool serial_raw;                /* ... byte for byte, without CR LF or UTF-8 (TERMINAL-MODE) */
 
 /* ---- console hooks ---- */
 int  hal_console_cols(void);
@@ -52,6 +53,18 @@ int  hal_kbd_backlight(int level);     /* set keyboard backlight */
 bool hal_power_off(int delay_s);
 int  hal_bios_version(void);
 bool hal_key_down(int code);           /* is the key currently held */
+
+/* ---- settings kept by OPTION (options.c): flash on the Pico, a file on the host ---- */
+bool hal_options_read(void *buf, size_t n);         /* false: nothing saved */
+int  hal_options_write(const void *buf, size_t n);  /* 0, or a THROW code */
+int  hal_cpu_mhz(void);                 /* the processor's speed now; 0 if it cannot be set */
+int  hal_cpu_mhz_standard(void);
+int  hal_cpu_mhz_max(void);
+bool hal_cpu_mhz_possible(int mhz);     /* can the clock make exactly this many MHz? */
+int  hal_cpu_mhz_refused(void);         /* a saved speed this start would not use, else 0 */
+void hal_lcd_khz(uint32_t khz);         /* the screen's SPI clock */
+void hal_serial_baud(uint32_t baud);    /* UART0 */
+void hal_usb_echo(bool on);             /* mirror output to the USB serial port */
 
 /* ---- audio ---- */
 void hal_tone(uint32_t freq_l, uint32_t freq_r, int volume); /* 0 = silence */
@@ -137,11 +150,14 @@ extern int (*url_open_hook)(const char *url, cell *fid);
 /* ---- provided by the portable I/O layer (io.c) ---- */
 void io_init(void);
 void io_key_push(int code);            /* decoded key code (+ modifier bits) */
-void io_serial_rx(int byte);           /* raw serial byte (ANSI decoded) */
+void io_serial_rx(int byte);           /* raw serial byte (ANSI decoded); waits while the key queue is full */
+int  io_serial_room(void);             /* bytes io_serial_rx can still take without dropping any */
 bool io_key_avail(void);
 int  io_key_get(void);                 /* -1 if none */
 void io_flush_input(void);
-void io_tick(void);                    /* escape-sequence timeouts */
+void io_tick(void);                    /* waiting serial bytes, escape-sequence timeouts, SCREEN-OFF */
+void io_screen_off(int minutes);       /* backlight off after this many minutes without a key; 0 never */
+void io_screen_awake(void);            /* as if a key had been pressed: light the screen again */
 extern bool io_running;                /* true while Forth code is executing */
 
 cell forth_accept(char *buf, cell max);   /* lineedit.c */

@@ -3,8 +3,10 @@
 A full Forth-2012 system for the [ClockworkPi PicoCalc](https://www.clockworkpi.com/picocalc),
 for the Raspberry Pi Pico (RP2040), Pico 2 (RP2350) and Pico 2 W core boards.
 It boots straight to an interactive Forth prompt on the PicoCalc's 320x320 screen
-and keyboard, with an SD-card file system, a full-screen editor, graphics, sound,
-the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
+and keyboard, with an SD-card file system, a full-screen editor, graphics and
+pictures, sound and music, video, the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi
+and the internet. A suite of programs comes with it, from a satellite tracker
+to a music player, an e-book reader and an SSH terminal.
 
 ![CalcForth screens](docs/img/gallery.png)
 
@@ -20,7 +22,9 @@ the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
 - **Console**: hardware-scrolled text console with three fonts (5x8, 6x12, 8x16:
   64, 53 or 40 columns), 16 colours, ANSI escape sequences, a blinking cursor,
   and a status line showing the number base, the top of the stack, the clock and
-  the battery level.
+  the battery level. It can also be a VT100 (with xterm's additions), a VT52 or
+  a dumb terminal, with UTF-8 and line drawing, for programs that talk to other
+  computers.
 - **Line editor** with history (Up/Down), Tab completion of word names,
   insert/overwrite, and the usual Ctrl keys.
 - **Screen editor**: `EDIT file.fs` opens a full-screen editor with Forth syntax
@@ -30,11 +34,22 @@ the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
   (`LS CD PWD CAT CP MV RM MKDIR RMDIR DF`), and `DIR-OPEN`/`DIR-READ` for
   programs that read directories. `/forth/autoexec.fs` runs at start-up.
 - **Graphics**: pixels, lines, rectangles, circles, ellipses, triangles (outline
-  and filled), bitmap blits and text anywhere on screen, in 16-bit colour.
-- **Sound**: tones and a background Music Macro Language player (`PLAY`) on the
-  PicoCalc speakers.
+  and filled), flood fill, bitmap blits and text anywhere on screen, in 16-bit
+  colour; reading the screen back and saving it as a BMP file.
+- **Pictures**: JPEG, PNG, GIF and BMP files drawn straight from the SD card,
+  scaled to fit, a few rows at a time, so a photograph of any size can be shown.
+- **Sound**: a 16-voice engine in 16-bit stereo on the PicoCalc's speakers:
+  tones, a background Music Macro Language player (`PLAY`), notes on eight
+  instruments and a drum kit, ProTracker MOD and MIDI files, and MP3 (on the
+  RP2350) and WAV files played straight from the SD card.
+- **Video**: AVI files with Motion-JPEG pictures and PCM sound, kept in step
+  with the sound.
 - **Hardware**: battery level and charging state, screen and keyboard backlights,
   power off, raw key state, GPIO, ADC, 8 MB PSRAM, CPU temperature.
+- **Settings kept in flash**, as MMBasic's `OPTION`: the processor's speed (48
+  to 250 MHz, with a safe fallback if a chip cannot run that fast), the screen's
+  bus, font and colours, the lights, the screen turning off, the volume, the
+  serial ports and the time zone.
 - **Clock**: time zones with automatic daylight saving time (`S" America/New_York" TZ`,
   or any POSIX rule), UTC and local time, and on the Pico 2 W the clock set from
   the internet by NTP when Wi-Fi connects and every six hours after.
@@ -45,8 +60,11 @@ the 8 MB PSRAM and, on the Pico 2 W, Wi-Fi and the internet.
 - **Networking** (Pico 2 W): `WIFI-SETUP` joins a network and remembers it;
   TCP and UDP connections behave like files (`READ-LINE`, `WRITE-LINE` ...);
   DNS, ping, HTTP and HTTPS (`HTTP-GET`, `CURL`, `WGET`, and `INCLUDE` straight
-  from a URL), TLS with optional certificate checking, NTP, and a telnet
+  from a URL), TLS with optional certificate checking, NTP, an SSH client
+  (Ed25519, ECDSA and RSA host keys, AES-GCM and AES-CTR), and a telnet
   console so you can use the PicoCalc from a computer over Wi-Fi.
+- **Compressed data**: `INFLATE` unpacks DEFLATE data, as in ZIP files and
+  EPUB books.
 - **Self-test**: `INCLUDE selftest.fs` exercises every word that can be checked
   without help and reports what passed and failed.
 
@@ -117,23 +135,28 @@ The `apps` folder has larger programs, a menu to run them from, and a
 library of words for programs of your own ([apps](apps/README.md)). Copy it
 into `/forth` on the SD card, then `INCLUDE apps/menu.fs` and `MENU`:
 
+![The apps' home screen](apps/images/menu.png)
+
 | | What is there |
 |---|---|
 | [SatTrack](apps/sattrack/README.md) | tracks amateur satellites from AMSAT's orbital data: where a satellite is and where to point an antenna, its passes, Doppler-corrected frequencies, what is in the sky, and a map with its footprint; your location as a Maidenhead grid square |
 | [Radio](apps/radio/README.md) | a logbook (ADIF, dupes, POTA and SOTA activations, contest numbers), callsigns from cty.dat with QRZ.com lookups, the US band plan, HF propagation (MINIMUF, with solar data from NOAA), space weather, moonbounce, and on a Pico 2 W a DX cluster, POTA and SOTA spots, PSKReporter and APRS; antennas, SWR, L networks, power and dB, radio paths, RF exposure, locators and a Morse code trainer |
 | [Tools](apps/tools/README.md) | scientific and programmer's calculators, graphs, an equation solver, statistics with curve fitting, units, dates, ASCII and Unicode tables, Ohm's law, resistors, SMD codes, reactance, coils, LC filters, the 555 timer and a Smith chart |
 | [Games](apps/games/README.md) | Snake, Breakout, Lander, Blocks, 2048, Mines, Code breaker, Sudoku, chess, Reversi, Klondike, FreeCell, Spider, Blackjack, Hangman, a capitals quiz, and text adventures (a Z-machine for Infocom and Inform story files) |
-| [Internet](apps/net/README.md) | on a Pico 2 W: the weather, news feeds, stock prices, Wikipedia, a web browser for text, and Gopher |
+| [Internet](apps/net/README.md) | on a Pico 2 W: the weather, news feeds, stock prices, Wikipedia, a web browser for text, Gopher, and a terminal for other computers over telnet and SSH |
 | [Office](apps/office/README.md) | a text editor, a spreadsheet, a calendar and a to-do list |
 | [Files](apps/files/README.md) | the folders and files on the SD card: view, edit, copy, rename, move and delete |
 | [World](apps/world/README.md) | a world clock with the night side on a map, an atlas of the countries with their capitals and facts, the latest earthquakes, an almanac of the Sun and the Moon, and a star chart |
+| [Media](apps/media/README.md) | a music player for MOD, MIDI, MP3 and WAV files, a piano that records MIDI files, a picture viewer, a drawing program, a video player, and an EPUB book reader |
+| [Settings](apps/settings/README.md) | the processor's speed, the screen and its light, sound, the serial ports, the time zone and the clock, Wi-Fi, and what the PicoCalc has |
 
 The [library](apps/lib/README.md) has words for dates, times and time
 zones, the Sun and the Moon, satellite orbits (SGP4 and SDP4), AMSAT GP and
 TLE data, passes and Doppler shift, Maidenhead grid squares, a world map,
-HF propagation, callsigns (cty.dat and QRZ.com), screens, menus and
-worksheets, playing cards, UTF-8, HTML and JSON, fetching from the web and
-talking to servers over TCP, and numbers as text.
+HF propagation, callsigns (cty.dat and QRZ.com), screens, menus,
+worksheets and a file browser, playing cards, UTF-8, HTML and JSON, ZIP
+files, fetching from the web and talking to servers over TCP, and numbers
+as text.
 
 ## Keys
 
@@ -168,7 +191,7 @@ Hold any key while the PicoCalc starts to skip `autoexec.fs`.
 
 | | Pico (RP2040) | Pico 2 (RP2350) | Pico 2 W |
 |---|---|---|---|
-| Dictionary | 112 KB (99 KB free at start) | 256 KB | 192 KB |
+| Dictionary | 112 KB (95 KB free at start) | 256 KB | 192 KB |
 | `ALLOCATE` heap | 48 KB | 128 KB | 64 KB |
 | PSRAM (via `PSRAM@` `>PSRAM` ...) | 8 MB | 8 MB | 8 MB |
 | Stacks (cells) | data 512, return 512, float 64 | same | same |
@@ -217,15 +240,23 @@ make host                           # build/host/calcforth
 build/host/calcforth                # interactive, with line editing
 build/host/calcforth -s shot.png prog.fs   # run a file, save the screen at exit
 make test                           # Forth-2012 test suite, 32- and 64-bit cells,
-                                    # and the apps library checks (tests/apps)
+                                    # the apps library checks (tests/apps) and
+                                    # typing ahead into a busy console (tests/paste.py)
 ```
+
+It plays no sound, though the sound engine runs at the PicoCalc's pace, and
+it has four words of its own (`SCREENSHOT`, `SYSTEM`, `SOUND-RENDER`,
+`LCD-BYTES`); the [manual](docs/MANUAL.md#the-host-build) lists them and
+the program's options.
 
 `make host-net` (with `PICO_SDK_PATH` set) builds the host version with the
 network code, the same lwIP and mbedTLS as the firmware, on a Linux TAP
 interface (run it as root). Wi-Fi is simulated: `WIFI-SCAN` finds three
 networks, and `CalcLab` with the password `forth2012` connects, giving the
 PicoCalc side 10.77.0.2 and the computer 10.77.0.1. `make test-net` runs the
-network tests against local DNS, NTP, HTTP, HTTPS and echo servers on that link.
+network tests against local DNS, NTP, HTTP, HTTPS and echo servers on that link,
+and the telnet and SSH tests against scripted servers (`tests/net/telnet_lab.py`
+and `tests/net/ssh_lab.py`, which needs Python's `cryptography` package).
 
 ## Status
 
@@ -248,15 +279,29 @@ releases accordingly:
   bus error and how it refuses a transfer that comes too soon, and 1.2.3 passes
   there; the keyboard fixes still need confirming on real hardware. The Pico 2
   firmware (without Wi-Fi) has not been run.
-- `examples/selftest.fs` passes on the 32- and 64-bit host builds, on the
-  host-net build against the test servers, and on the RP2040 firmware in the
-  emulator. Run it on your PicoCalc and report any failures it lists.
+- `examples/selftest.fs` passes on the 32- and 64-bit host builds and on the
+  host-net build against the test servers. In the emulator, the RP2040
+  firmware passes its console, graphics, sound, hardware, settings and PSRAM
+  checks, apart from the processor's temperature, which the emulator does
+  not model. Run it on your PicoCalc and report any failures it lists.
 - The apps were written and tested on the host builds, which keep a copy of
   the PicoCalc's screen to take screenshots from, and their memory use was
   checked against each board's dictionary; they have not yet been run on a
   PicoCalc. 1.2.4's
   directory words are tested on the host builds; the emulator has no SD
   card.
+- The sound engine, the picture decoders, `INFLATE` and the video player
+  are checked on the host builds: the sound through `SOUND-RENDER` (pitch,
+  envelopes, a MOD, a MIDI file, WAV and MP3 streams), the pictures pixel by
+  pixel in each format, and the video player frame by frame on a made-up
+  film. The SSH client passes against a scripted server for
+  each kind of key, key exchange and cipher it has, and its Ed25519 check
+  against reference signatures. In the emulator, the RP2040 firmware's
+  sound comes out of the PWM at 44.1 kHz with the right pitch (once the
+  emulator's DMA timers were put right: it had their period upside down),
+  and `OPTION` and the processor's speed (with its fallback when a speed
+  fails) work; writing the options on an RP2350, through its boot ROM, has
+  not been run. None of this has been heard or seen on a PicoCalc yet.
 
 ## Licence
 
@@ -266,4 +311,6 @@ derived from [Spleen](https://github.com/fcambus/spleen) by Frederic Cambus
 the build takes it from the copy inside the Pico SDK's TinyUSB library. The
 Pico 2 W firmware also contains lwIP (BSD licence), Mbed TLS (Apache 2.0), and
 the CYW43 driver and Wi-Fi chip firmware from the Pico SDK, which Raspberry Pi
-licenses for use with its own microcontrollers only.
+licenses for use with its own microcontrollers only. MP3 files are decoded with
+[minimp3](https://github.com/lieff/minimp3) by lieff (public domain, CC0),
+and the SSH client's Ed25519 arithmetic follows TweetNaCl (public domain).

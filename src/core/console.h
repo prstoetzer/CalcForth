@@ -16,6 +16,7 @@ void con_flush(void);
 void con_cursor_show(bool on);
 void con_cursor_tick(void);
 void con_cursor_enable(bool on);
+void con_cursor_keep(void);   /* CURSOR-TICK */
 int  con_cols(void);
 int  con_rows(void);
 void con_get_xy(int *x, int *y);
@@ -40,5 +41,11 @@ uint32_t con_scroll_count(void);
 void con_set_cell(int x, int y, int ch, int attr);  /* direct cell write (editor) */
 int  con_attr(int fg, int bg);
 void con_bell(void);
+
+/* terminal emulation (TERMINAL-MODE): 0 CalcForth, 1 VT100/xterm, 2 VT52, 3 dumb */
+void con_set_term(int mode);
+int  con_term_mode(void);
+bool con_term_app_cursor(void);           /* DECCKM: cursor keys send ESC O */
+int  con_term_reply(uint8_t *out, int max); /* bytes owed to the remote computer */
 
 #endif

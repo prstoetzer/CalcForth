@@ -12,10 +12,22 @@
 bool serial_echo = true;
 bool remote_console = false; /* a telnet client shares the console */
 bool io_running = true;
+bool io_raw_keys = false; /* RAW-KEYS: Ctrl-C is a key, not a break */
+bool serial_raw = false;  /* TERMINAL-MODE: bytes go to the serial ports unchanged */
 
 #define KQ_SIZE 256
 static int kq[KQ_SIZE];
 static volatile unsigned kq_head, kq_tail;
+
+/* Bytes from the serial ports, the USB port and telnet become keys only
+ * while the key queue has room; the rest wait here, so text pasted into a
+ * PicoCalc that is busy (running a line that draws, waits or loads) is
+ * read afterwards instead of being lost.  Sources that can hold back (the
+ * USB port, telnet, the host's terminal) send no more than io_serial_room()
+ * allows. */
+#define SQ_SIZE 1024
+static uint8_t sq[SQ_SIZE];
+static unsigned sq_head, sq_tail;
 
 /* ---------------- output ---------------- */
 void forth_emit(int c) {
@@ -62,13 +74,50 @@ static bool waiting_for_key;
 /* true while KEY waits at the prompt: a safe moment to redraw the status line */
 bool io_idle(void) { return waiting_for_key; }
 
+/* SCREEN-OFF: the backlight goes off after some minutes without a key, and
+ * the next key (which is otherwise ignored) lights it again */
+static uint32_t idle_limit_s; /* 0: never */
+static uint64_t last_active;
+static int dark_level = -1; /* the light to give back while the screen is dark */
+static bool wake;
+
+void io_screen_off(int minutes) {
+    idle_limit_s = minutes > 0 ? (uint32_t)minutes * 60u : 0;
+    io_screen_awake();
+}
+
+void io_screen_awake(void) {
+    last_active = hal_us();
+    if (dark_level >= 0) wake = true;
+}
+
+static void screen_tick(void) {
+    if (wake) {
+        wake = false;
+        if (dark_level >= 0) hal_backlight(dark_level);
+        dark_level = -1;
+    } else if (idle_limit_s && dark_level < 0 && hal_us() - last_active > (uint64_t)idle_limit_s * 1000000u) {
+        int level = hal_backlight(-1);
+        if (level > 0) {
+            dark_level = level;
+            hal_backlight(0);
+        } else
+            last_active = hal_us(); /* no light to put out: look again later */
+    }
+}
+
 void io_key_push(int code) {
     int base = code & 0xFF;
+    last_active = hal_us();
+    if (dark_level >= 0) { /* this key only wakes the screen */
+        wake = true;
+        return;
+    }
     if (base == K_BREAK) {
         vm.break_flag = 1;
         return;
     }
-    if (base == 3 && !waiting_for_key) {
+    if (base == 3 && !waiting_for_key && !io_raw_keys) {
         vm.break_flag = 1;
         return;
     }
@@ -77,6 +126,9 @@ void io_key_push(int code) {
     kq[kq_head] = code;
     kq_head = next;
 }
+
+/* free places in the key queue */
+static unsigned kq_free(void) { return (kq_tail + KQ_SIZE - kq_head - 1) % KQ_SIZE; }
 
 bool io_key_avail(void) { return kq_head != kq_tail; }
 
@@ -87,7 +139,10 @@ int io_key_get(void) {
     return c;
 }
 
-void io_flush_input(void) { kq_tail = kq_head; }
+void io_flush_input(void) {
+    kq_tail = kq_head;
+    sq_tail = sq_head;
+}
 
 /* ---------------- ANSI decoder ---------------- */
 static int esc_state;
@@ -145,8 +200,8 @@ static void esc_finish_csi(int final) {
     if (k) io_key_push(k | mods);
 }
 
-void io_serial_rx(int b) {
-    b &= 0xFF;
+/* one byte from a terminal, decoded into keys */
+static void serial_decode(int b) {
     switch (esc_state) {
     case 0:
         /* Terminals send UTF-8: characters U+00A0-U+00FF become the console's
@@ -242,7 +297,44 @@ void io_serial_rx(int b) {
     }
 }
 
+/* Each byte makes at most one key; one place is kept back for the lone
+ * Escape that io_tick may add. */
+#define SQ_KEEP 2
+
+int io_serial_room(void) { return (int)((sq_tail + SQ_SIZE - sq_head - 1) % SQ_SIZE); }
+
+void io_serial_rx(int b) {
+    b &= 0xFF;
+    if (sq_head == sq_tail && kq_free() >= SQ_KEEP) {
+        serial_decode(b);
+        return;
+    }
+    /* waiting behind other input: a Ctrl+C still stops a running program at once */
+    if (b == 3 && dark_level < 0 && !waiting_for_key && !io_raw_keys) {
+        last_active = hal_us();
+        vm.break_flag = 1;
+        return;
+    }
+    unsigned next = (sq_head + 1) % SQ_SIZE;
+    if (next == sq_tail) return; /* full: drop */
+    sq[sq_head] = (uint8_t)b;
+    sq_head = next;
+}
+
+/* the waiting bytes, as far as the key queue takes them */
+static void serial_pump(void) {
+    while (sq_tail != sq_head && kq_free() >= SQ_KEEP) {
+        int b = sq[sq_tail];
+        sq_tail = (sq_tail + 1) % SQ_SIZE;
+        serial_decode(b);
+    }
+}
+
 void io_tick(void) {
+    serial_pump();
+    if (idle_limit_s || dark_level >= 0) screen_tick();
+    /* while bytes still wait, what follows an Escape is not known yet */
+    if (sq_tail != sq_head) return;
     if (esc_state == 1 && hal_us() - esc_time > 40000) {
         esc_state = 0;
         io_key_push(K_ESC);
@@ -289,5 +381,6 @@ bool forth_key_avail(void) {
 
 void io_init(void) {
     kq_head = kq_tail = 0;
+    sq_head = sq_tail = 0;
     esc_state = 0;
 }

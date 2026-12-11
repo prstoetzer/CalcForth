@@ -179,6 +179,8 @@ HOOKED @ 1 = S" ON-FORGET hook run by FORGETTING" CHECK
 S" Thu, 10 Dec 2026 09:05:00 -0500" WEB-DATE>SECS SWAP 1796911500 = AND S" an RFC 822 date" CHECK
 S" 2026-12-10T15:05:00+01:00" WEB-DATE>SECS SWAP 1796911500 = AND S" an ISO 8601 date" CHECK
 S" 2026-12-10T14:05:00Z" WEB-DATE>SECS SWAP 1796911500 = AND S" an ISO 8601 date in UTC" CHECK
+$CLEAR UNIX-NOW AGO+ $@ S" now" S" AGO+ now" CHECK$
+$CLEAR UNIX-NOW 7200 - AGO+ $@ S" 2h ago" S" AGO+ two hours" CHECK$
 
 \ ---------------------------------------------------------------- text and JSON
 

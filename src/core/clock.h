@@ -24,4 +24,5 @@ void clock_set_fixed(int minutes);                  /* TIMEZONE */
 int  clock_set_rule(const char *s, size_t n);       /* TZ: 0, or -1 for a rule it can't read */
 const char *clock_rule(void);                       /* the TZ text, "" for a fixed offset */
 int  clock_minutes(void);                           /* offset in use now, minutes east of UTC */
+const char *clock_zone_name(int i);                 /* the i-th zone TZ knows by name, NULL past the end */
 #endif

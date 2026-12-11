@@ -117,7 +117,7 @@ FVALUES GAM AA       \ the reflection coefficient's size, and the line's loss as
   GAP-ROW
   S" In a feed line:" HEAD-ROW
   S" Cable" ['] CABLE-NAME #CABLES CHOICE-ROW
-  S" Frequency" S" Hz" 7 SIG IN-ROW
+  S" Frequency" 7 RF-ROW
   S" Length" LENGTH-ROW
   S" Matched loss" S" dB" 2 DEC IN-ROW
   S" Loss with the SWR" S" dB" 2 DEC OUT-ROW

@@ -298,6 +298,11 @@ static int write_all(fslot_t *s, const void *buf, cell n) {
     return 0;
 }
 
+int file_write(cell fid, const void *buf, cell n) {   /* WRITE-FILE for C code */
+    fslot_t *s = slot(fid);
+    return s ? write_all(s, buf, n) : ERR_WRITE_FILE;
+}
+
 static void w_write_file(void) {
     fslot_t *s = slot(pop());
     cell n = pop();

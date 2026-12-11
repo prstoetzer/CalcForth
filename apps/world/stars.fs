@@ -35,7 +35,7 @@ DECIMAL
 
 \ ---------------------------------------------------------------- the sky from a place
 FVALUES P-LAT P-LON LST SLAT CLAT ALT AZ T-JD SD CD SH CH XE YE ZE
-0 VALUE SKY-X   0 VALUE SKY-Y   160 VALUE CX   156 VALUE CY   140 VALUE RADIUS
+0 VALUE SKY-X   0 VALUE SKY-Y   160 VALUE CX   156 VALUE CY   132 VALUE RADIUS   \ room for N above and S below
 : SET-SKY ( F: jd -- )   \ the time; the place is P-LAT P-LON
   FDUP TO T-JD  GMST P-LON DEG2RAD F* F+ TO LST
   P-LAT DEG2RAD F* FDUP FSIN TO SLAT FCOS TO CLAT ;
@@ -121,9 +121,12 @@ CREATE TIME-NOTE 40 ALLOT
         3E0 F< IF SKY-X SKY-Y 2 2 FILL-RECT ELSE SKY-X SKY-Y 1 1 FILL-RECT THEN THEN THEN
     THEN
   LOOP ;
+: TAG ( c-addr u dx dy -- )   \ a name beside SKY-X SKY-Y: on the right, or on the left by the edge
+  {: a u dx dy :}
+  SKY-X dx + u 6 * + 319 > IF SKY-X dx - u 6 * - ELSE SKY-X dx + THEN  SKY-Y dy +  a u GTEXT ;
 : DRAW-NAMES ( -- )
   GRAY COLOR
-  NAMES-AT DUP W@ >R 2 + R> 0 ?DO DUP W@ STAR-XY IF SKY-X 4 + SKY-Y 6 - 2 PICK 2 + COUNT GTEXT THEN
+  NAMES-AT DUP W@ >R 2 + R> 0 ?DO DUP W@ STAR-XY IF DUP 2 + COUNT 4 -6 TAG THEN
     2 + COUNT + LOOP DROP
   DARK-GRAY COLOR
   CONS-AT DUP W@ >R 2 + R> 0 ?DO DUP W@ S>F 65536E0 F/ TWOPI F* DUP 2 + SW@ S>F 100E0 F/ DEG2RAD F*
@@ -131,15 +134,15 @@ CREATE TIME-NOTE 40 ALLOT
 : DRAW-BODIES ( -- )
   7 0 DO I BODY-ALTAZ PLACE-XY IF I BODY-COLOR COLOR
     SKY-X SKY-Y I 5 = IF 4 ELSE I 6 = IF 5 ELSE 2 THEN THEN FILL-CIRCLE
-    I 6 < IF SKY-X 5 + SKY-Y 4 + I BODY$ GTEXT THEN THEN LOOP ;
-\ The place on the left and the time on the right, clear of the N above the chart
+    I 6 < IF I BODY$ 5 4 TAG THEN THEN LOOP ;
+\ The place on the left and the time on the right
 : SKY-TITLE ( -- )  <$ PLACE-NAME COUNT 24 MIN $+  53 LOCAL$ NIP - $PAD  LOCAL$ $+ $> TITLE-BAR ;
 : CHART ( -- )
   BLACK FILL-SCREEN BLACK TEXT-BG !
   SKY-TITLE
   SKY-JD SET-SKY
   SKY-COLOR COLOR CX CY RADIUS FILL-CIRCLE  GRAY COLOR CX CY RADIUS CIRCLE
-  LIGHT-GRAY COLOR CX 3 - CY RADIUS - 13 - S" N" XY-TEXT  CX 3 - CY RADIUS + 2 + S" S" XY-TEXT
+  LIGHT-GRAY COLOR CX 3 - CY RADIUS - 12 - S" N" XY-TEXT  CX 3 - CY RADIUS + 1+ S" S" XY-TEXT
   CX RADIUS - 10 - CY 6 - S" E" XY-TEXT  CX RADIUS + 4 + CY 6 - S" W" XY-TEXT
   LINES? IF DRAW-LINES THEN
   DRAW-STARS

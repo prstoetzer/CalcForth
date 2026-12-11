@@ -17,9 +17,13 @@ static uint8_t heap_mem[FORTH_HEAP_SIZE] __attribute__((aligned(8)));
 
 extern cell boot_fence;
 extern const cword_t editor_words[];
+extern const cword_t sound_words[];
+extern const cword_t image_words[];
+extern const cword_t video_words[];
+extern const cword_t option_words[];
 #ifdef CALCFORTH_NET
-extern const cword_t net_words[];
-#define NET_WORDS net_words,
+extern const cword_t net_words[], ssh_words[];
+#define NET_WORDS net_words, ssh_words,
 #else
 #define NET_WORDS
 #endif
@@ -225,7 +229,8 @@ static void register_prims(void) {
 }
 
 const cword_t *const word_tables[] = {core_words, compile_words, tools_words, string_words, float_words,
-                                       file_words, memory_words, facility_words, sys_words, editor_words, NET_WORDS platform_words,
+                                       file_words, memory_words, facility_words, sys_words, editor_words, sound_words, image_words, video_words, option_words,
+                                       NET_WORDS platform_words,
                                        NULL};
 
 void forth_init(void) {

@@ -62,6 +62,7 @@ DEFER SHEET-HELP ( -- )            \ ? and F1
   S" Values can have SI prefixes: 4k7 or 4.7k, 100n," PAGE-LINE
   S" 2.2u (micro), 14.074M, 1.5G, 47R. Lengths can be" PAGE-LINE
   S" in m, cm, mm, km, ft (or '), in or mi: 66ft, 20m." PAGE-LINE
+  S" A radio frequency without a prefix is in MHz." PAGE-LINE
   S" White values are typed; cyan ones are worked out." PAGE-LINE
   WAIT-PAGE ;
 
@@ -119,6 +120,9 @@ DEFER SHEET-HELP ( -- )            \ ? and F1
 : LENGTH-ROW ( c-addr u -- )   \ a length to type, or to be worked out
   0 0 ['] $LENGTH IN-ROW  ['] LEN>F #ROWS 1- PARSER! ;
 : LENGTH-OUT ( c-addr u -- )  0 0 ['] $LENGTH OUT-ROW ;
+\ A radio frequency: shown in Hz with a prefix, typed in MHz unless a prefix
+\ says otherwise (see RF>F)
+: RF-ROW ( c-addr u digits -- )  >R S" Hz" R> SIG IN-ROW  ['] RF>F #ROWS 1- PARSER! ;
 
 \ The two rows from first to last that were typed most recently, newest first
 : NEWEST-TWO ( first last -- n1 n2 true | false )

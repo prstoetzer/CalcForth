@@ -10,6 +10,8 @@ if [ ! -d "$SUITE" ]; then
     git clone --depth 1 https://github.com/gerryjackson/forth2012-test-suite.git "$SUITE"
 fi
 WORK=$(mktemp -d)
+CALCFORTH_OPTIONS=$WORK/options # the standard OPTION settings
+export CALCFORTH_OPTIONS
 cp -r "$SUITE/src/." "$WORK/"
 cd "$WORK"
 echo "== $FORTH"

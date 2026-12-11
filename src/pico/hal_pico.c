@@ -102,9 +102,10 @@ static void restore_time(void) {
 #define UART_TX_PIN 0
 #define UART_RX_PIN 1
 #define TXQ 4096
-#define RXQ 2048
+#define RXQ 1024 /* with the console's own 1 KB (io.c) and its key queue */
 static uint8_t txq[TXQ], rxq[RXQ];
 static volatile uint32_t tx_head, tx_tail, rx_head, rx_tail;
+static volatile bool rx_break; /* a Ctrl+C came while the ring was full */
 bool usb_echo = true;
 
 static void uart_irq(void) {
@@ -118,7 +119,8 @@ static void uart_irq(void) {
         if (n != rx_tail) {
             rxq[rx_head] = c;
             rx_head = n;
-        }
+        } else if (c == 3)
+            rx_break = true; /* no room for it, but it must still stop a program */
     }
     while (tx_tail != tx_head && uart_is_writable(UART_ID)) {
         uart_get_hw(UART_ID)->dr = txq[tx_tail];
@@ -185,6 +187,10 @@ static void out_byte(uint8_t b) {
 
 void hal_serial_putc(int c) {
     c &= 0xFF;
+    if (serial_raw) { /* TERMINAL-MODE: another computer's bytes, as they came */
+        out_byte((uint8_t)c);
+        return;
+    }
     if (c == '\n') {
         out_byte('\r');
         out_byte('\n');
@@ -222,13 +228,20 @@ void serial_service(void) {
     bool usb = stdio_usb_connected();
     if (usb && !usb_was_connected && usb_echo && serial_echo) usb_greet();
     usb_was_connected = usb;
-    while (rx_tail != rx_head) {
+    /* Only as much as the console can keep: the rest waits in the ring (the
+     * USB-C port cannot be asked to wait), or with the USB host, which holds
+     * back until there is room. */
+    while (rx_tail != rx_head && io_serial_room() > 0) {
         uint8_t c = rxq[rx_tail];
         rx_tail = (rx_tail + 1) % RXQ;
         io_serial_rx(c);
     }
+    if (rx_break) {
+        rx_break = false;
+        io_serial_rx(3);
+    }
     int c;
-    while ((c = getchar_timeout_us(0)) >= 0) io_serial_rx(c);
+    while (io_serial_room() > 0 && (c = getchar_timeout_us(0)) >= 0) io_serial_rx(c);
 }
 
 /* ---------------- system ---------------- */
@@ -237,9 +250,13 @@ void net_poll(void);
 #endif
 
 void hal_poll(void) {
+    extern void snd_service(void);
+    extern void pico_options_feed(void);
+    pico_options_feed();
     kbd_service();
     serial_service();
     music_service();
+    snd_service();
     io_tick();
 #ifdef CALCFORTH_NET
     net_poll();
@@ -363,6 +380,12 @@ void hal_led(int on) {
 }
 
 void pico_hal_init(void) { restore_time(); }
+
+/* ---------------- settings that OPTION keeps ---------------- */
+void hal_serial_baud(uint32_t baud) { uart_set_baudrate(UART_ID, baud); }
+void hal_usb_echo(bool on) { usb_echo = on; }
+uint lcd_bus_set_khz(uint khz);
+void hal_lcd_khz(uint32_t khz) { lcd_bus_set_khz(khz); }
 
 /* ---------------- platform words ---------------- */
 static void w_baud(void) { uart_set_baudrate(UART_ID, (uint)pop()); }

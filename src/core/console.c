@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include <string.h>
+#include <stdio.h>
 #include "console.h"
 #include "font.h"
 #include "lcd.h"
@@ -156,6 +157,18 @@ void con_cursor_tick(void) {
     }
 }
 
+/* CURSOR-TICK: the cursor for a program that waits for keys itself, as
+ * KEY's own loop does: drawn again at once after output has hidden it */
+static bool written; /* output since the last CURSOR-TICK */
+void con_cursor_keep(void) {
+    if (!ready || !cursor_enabled) return;
+    if (!cursor_wanted || written) {
+        written = false;
+        con_cursor_show(true);
+    } else
+        con_cursor_tick();
+}
+
 void con_cursor_enable(bool on) {
     cursor_enabled = on;
     if (!on) cursor_erase();
@@ -250,6 +263,7 @@ void con_redraw(void) {
     status_draw();
 }
 
+static void term_region_reset(void);
 static void relayout(void) {
     fw = font->w;
     fh = font->h;
@@ -258,6 +272,7 @@ static void relayout(void) {
     if (cols > CON_MAX_COLS) cols = CON_MAX_COLS;
     rows = (LCD_H - top) / fh;
     if (rows > CON_MAX_ROWS) rows = CON_MAX_ROWS;
+    term_region_reset();
     if (lcd_present()) lcd_set_top_fixed(top);
     con_page();
 }
@@ -515,10 +530,484 @@ static void control(int c) {
     }
 }
 
+/* ---------------- terminal emulation ----------------
+ * TERMINAL-MODE chooses how output is read.  0 is CalcForth's own console
+ * (above, where a line feed starts a new line).  The others show what a
+ * remote computer sends (apps/net/terminal.fs):
+ *   1  a VT100 with the xterm additions programs expect: a scrolling
+ *      region, line feeds that only go down, cursor-key and wrap modes,
+ *      insert mode, the DEC line-drawing set, replies to the status and
+ *      identity requests, and UTF-8 (box drawing and arrows drawn with
+ *      the font's graphics characters 128-159)
+ *   2  a VT52
+ *   3  a dumb terminal: text, CR, LF, backspace, tab and bell
+ * Replies the remote computer asked for wait in a queue (TERMINAL-REPLY),
+ * and TERMINAL-KEY gives the bytes a key sends in each mode. */
+static int term;
+static int sc_top, sc_bot; /* the scrolling region: rows, both included */
+static bool app_cursor, autowrap = true, insert_mode, origin_mode;
+static uint8_t gset[2] = {'B', 'B'}; /* G0 and G1: 'B' ASCII, '0' DEC graphics */
+static int gl;                       /* the one in use: SO picks G1, SI G0 */
+static int tst, g_which;             /* escape state; which set ESC ( or ESC ) names */
+static char ainter;                  /* a CSI's private or intermediate character */
+static uint8_t reply_buf[64];
+static int reply_len;
+static int u_need;
+static uint32_t u_cp;
+static int saved_gl, saved_attr_fg, saved_attr_bg;
+
+static void term_region_reset(void) {
+    sc_top = 0;
+    sc_bot = rows - 1;
+}
+
+static void reply(const char *s) {
+    int n = (int)strlen(s);
+    if (reply_len + n <= (int)sizeof reply_buf) {
+        memcpy(reply_buf + reply_len, s, (size_t)n);
+        reply_len += n;
+    }
+}
+
+int con_term_reply(uint8_t *out, int max) {
+    int n = reply_len < max ? reply_len : max;
+    memcpy(out, reply_buf, (size_t)n);
+    memmove(reply_buf, reply_buf + n, (size_t)(reply_len - n));
+    reply_len -= n;
+    return n;
+}
+
+int con_term_mode(void) { return term; }
+bool con_term_app_cursor(void) { return app_cursor; }
+
+static void term_reset(void) {
+    term_region_reset();
+    app_cursor = insert_mode = origin_mode = false;
+    autowrap = true;
+    gset[0] = gset[1] = 'B';
+    gl = 0;
+    tst = u_need = 0;
+    reply_len = 0;
+    fg = def_fg;
+    bg = def_bg;
+    bold = reverse = false;
+    update_attr();
+    wrap_pending = false;
+}
+
+void con_set_term(int mode) {
+    if (mode < 0 || mode > 3) mode = 0;
+    term = mode;
+    serial_raw = mode != 0;
+    ast = 0;
+    term_reset();
+    con_cursor_enable(true);
+}
+
+/* move rows t..b (both included) n rows up (n > 0) or down (n < 0) */
+static void scroll_rows(int t, int b, int n) {
+    if (n == 0 || t > b) return;
+    flush_dirty();
+    int h = b - t + 1;
+    if (t == 0 && b == rows - 1 && n > 0 && n < h) {
+        while (n--) scroll_up(); /* the whole screen: the LCD scrolls itself */
+        return;
+    }
+    if (n >= h || -n >= h) {
+        clear_cells(t * cols, (b + 1) * cols, attr);
+    } else if (n > 0) {
+        memmove(cells + t * cols, cells + (t + n) * cols, (size_t)(h - n) * cols * sizeof cells[0]);
+        clear_cells((b - n + 1) * cols, (b + 1) * cols, attr);
+    } else {
+        n = -n;
+        memmove(cells + (t + n) * cols, cells + t * cols, (size_t)(h - n) * cols * sizeof cells[0]);
+        clear_cells(t * cols, (t + n) * cols, attr);
+    }
+    draw_rows(t, b + 1);
+}
+
+static void term_lf(void) {
+    if (cy == sc_bot)
+        scroll_rows(sc_top, sc_bot, 1);
+    else if (cy < rows - 1)
+        cy++;
+}
+
+static void term_ri(void) {
+    if (cy == sc_top)
+        scroll_rows(sc_top, sc_bot, -1);
+    else if (cy > 0)
+        cy--;
+}
+
+static void term_glyph(int c) {
+    if (wrap_pending) {
+        wrap_pending = false;
+        cx = 0;
+        term_lf();
+    }
+    uint16_t *row = cells + cy * cols;
+    if (insert_mode && cx < cols - 1) {
+        memmove(row + cx + 1, row + cx, (size_t)(cols - cx - 1) * sizeof row[0]);
+        row[cx] = (uint16_t)(c | (attr << 8));
+        flush_dirty();
+        render_run(cy, cx, cols);
+    } else {
+        row[cx] = (uint16_t)(c | (attr << 8));
+        mark(cy, cx);
+    }
+    if (cx >= cols - 1) {
+        if (autowrap) wrap_pending = true;
+    } else
+        cx++;
+}
+
+/* DEC special graphics, for '_' (0x5F) to '~' (0x7E) */
+static const uint8_t dec_graphics[32] = {
+    ' ', 154, 145, ' ', ' ', ' ', ' ', 176, 177, ' ', ' ', 133, 131, 130, 132, 138,
+    128, 128, 128, 128, 128, 134, 135, 137, 136, 129, '<', '>', 'p', '#', 163, 183};
+
+/* box drawing, U+2500 to U+257F, as the font's graphics characters */
+static const uint8_t box_drawing[128] = {
+    128,128,129,129,128,128,129,129,128,128,129,129,130,130,130,130,131,131,131,131,132,132,132,132,133,133,133,133,
+    134,134,134,134,134,134,134,134,135,135,135,135,135,135,135,135,136,136,136,136,136,136,136,136,137,137,137,137,
+    137,137,137,137,138,138,138,138,138,138,138,138,138,138,138,138,138,138,138,138,128,128,129,129,128,129,130,130,
+    130,131,131,131,132,132,132,133,133,133,134,134,134,135,135,135,136,136,136,137,137,137,138,138,138,130,131,133,
+    132,47,92,88,128,129,128,129,128,129,128,129,128,129,128,129};
+
+static bool wide(uint32_t u) { /* takes two columns in a terminal */
+    return (u >= 0x1100 && u <= 0x115F) || (u >= 0x2E80 && u <= 0xA4CF) || (u >= 0xAC00 && u <= 0xD7A3) ||
+           (u >= 0xF900 && u <= 0xFAFF) || (u >= 0xFE30 && u <= 0xFE4F) || (u >= 0xFF00 && u <= 0xFF60) ||
+           (u >= 0xFFE0 && u <= 0xFFE6) || (u >= 0x1F300 && u <= 0x1F64F) || (u >= 0x1F900 && u <= 0x1F9FF) ||
+           (u >= 0x20000 && u <= 0x3FFFD);
+}
+
+/* a character as the font can draw it: -1 takes no room (a combining accent) */
+static int uni_glyph(uint32_t u) {
+    if (u < 0x80) return (int)u;
+    if (u >= 0xA0 && u <= 0xFF) return (int)u;
+    if (u >= 0x2500 && u <= 0x257F) return box_drawing[u - 0x2500];
+    if ((u >= 0x300 && u <= 0x36F) || u == 0x200B || u == 0x200C || u == 0x200D || u == 0xFEFF || (u >= 0xFE00 && u <= 0xFE0F))
+        return -1;
+    switch (u) {
+    case 0x2580: case 0x2594: return 140;
+    case 0x2584: case 0x2582: case 0x2583: return 141;
+    case 0x2588: case 0x2585: case 0x2586: case 0x2587: case 0x2589: case 0x258A: case 0x258B:
+    case 0x2599: case 0x259B: case 0x259C: case 0x259F: return 139;
+    case 0x258C: case 0x258D: case 0x258E: case 0x258F: return 142;
+    case 0x2590: case 0x2595: return 143;
+    case 0x2591: return 144;
+    case 0x2592: case 0x259A: case 0x259E: return 145;
+    case 0x2593: return 146;
+    case 0x2596: case 0x2597: return 141;
+    case 0x2598: case 0x259D: return 140;
+    case 0x2581: return '_';
+    case 0x2190: return 147;
+    case 0x2191: return 148;
+    case 0x2192: return 149;
+    case 0x2193: return 150;
+    case 0x25A0: case 0x25AA: case 0x25FC: case 0x25FE: return 151;
+    case 0x25CF: case 0x2022: case 0x25C9: case 0x2B24: return 152;
+    case 0x2665: case 0x2764: return 153;
+    case 0x2666: case 0x25C6: return 154;
+    case 0x2663: return 155;
+    case 0x2660: return 156;
+    case 0x2713: case 0x2714: return 157;
+    case 0x25B2: case 0x25B4: return 158;
+    case 0x25BC: case 0x25BE: return 159;
+    case 0x25B6: case 0x25B8: case 0x276F: return '>';
+    case 0x25C0: case 0x25C2: case 0x276E: return '<';
+    case 0x2018: case 0x2019: case 0x201A: case 0x2032: return '\'';
+    case 0x201C: case 0x201D: case 0x201E: case 0x2033: return '"';
+    case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015: case 0x2212: return '-';
+    case 0x2026: return 183;
+    case 0x2264: return '<';
+    case 0x2265: return '>';
+    case 0x2260: return '#';
+    case 0x20AC: return 'E';
+    case 0x2122: return 'T';
+    case 0x2248: return '~';
+    case 0x00B7: return 183;
+    }
+    return '?';
+}
+
+static void term_char(uint32_t u) {
+    if (u < 0x80 && gset[gl] == '0' && u >= 0x5F && u <= 0x7E) {
+        term_glyph(dec_graphics[u - 0x5F]);
+        return;
+    }
+    int g = uni_glyph(u);
+    if (g < 0) return;
+    term_glyph(g);
+    if (g == '?' && wide(u)) term_glyph('?'); /* keep the columns in step */
+}
+
+static void term_csi(int c) {
+    int n = par(0, 1);
+    char in = ainter;
+    wrap_pending = (c == 'm' || c == 'h' || c == 'l' || c == 'n' || c == 'c') ? wrap_pending : false;
+    if (in == '>' || in == '=') { /* the secondary identity, and others to ignore */
+        if (c == 'c' && in == '>') reply("\033[>0;10;0c");
+        return;
+    }
+    if (in == '!' && c == 'p') { /* DECSTR: a soft reset */
+        term_reset();
+        return;
+    }
+    if (in == '$' || in == '"' || in == ' ' || in == '\'' || in == '*') return;
+    switch (c) {
+    case 'A': {
+        int lim = cy >= sc_top ? sc_top : 0;
+        cy -= n;
+        if (cy < lim) cy = lim;
+        break;
+    }
+    case 'B': case 'e': {
+        int lim = cy <= sc_bot ? sc_bot : rows - 1;
+        cy += n;
+        if (cy > lim) cy = lim;
+        break;
+    }
+    case 'H': case 'f': {
+        int t = origin_mode ? sc_top : 0, b = origin_mode ? sc_bot : rows - 1;
+        cy = t + par(0, 1) - 1;
+        cx = par(1, 1) - 1;
+        if (cy > b) cy = b;
+        if (cx >= cols) cx = cols - 1;
+        break;
+    }
+    case 'd': {
+        int t = origin_mode ? sc_top : 0, b = origin_mode ? sc_bot : rows - 1;
+        cy = t + n - 1;
+        if (cy > b) cy = b;
+        break;
+    }
+    case 'L': case 'M':
+        if (cy >= sc_top && cy <= sc_bot) scroll_rows(cy, sc_bot, c == 'L' ? -n : n);
+        cx = 0;
+        break;
+    case 'S': scroll_rows(sc_top, sc_bot, n); break;
+    case 'T': if (anp <= 1) scroll_rows(sc_top, sc_bot, -n); break;
+    case 'r': {
+        int t = par(0, 1) - 1, b = par(1, rows) - 1;
+        if (b >= rows) b = rows - 1;
+        if (t < b) {
+            sc_top = t;
+            sc_bot = b;
+        }
+        cx = 0;
+        cy = origin_mode ? sc_top : 0;
+        break;
+    }
+    case 'h': case 'l': {
+        bool on = c == 'h';
+        for (int i = 0; i < (anp ? anp : 1); i++) {
+            int m = anp ? apar[i] : 0;
+            if (!apriv) {
+                if (m == 4) insert_mode = on;
+                continue;
+            }
+            switch (m) {
+            case 1: app_cursor = on; break;
+            case 6:
+                origin_mode = on;
+                cx = 0;
+                cy = on ? sc_top : 0;
+                break;
+            case 7: autowrap = on; break;
+            case 25: con_cursor_enable(on); break;
+            case 1048:
+                if (on) saved_x = cx, saved_y = cy;
+                else cx = saved_x, cy = saved_y;
+                break;
+            case 47: case 1047: case 1049: /* the other screen: here, a cleared one */
+                if (m == 1049 && on) saved_x = cx, saved_y = cy;
+                clear_cells(0, rows * cols, attr);
+                draw_rows(0, rows);
+                fill_bottom_remainder();
+                if (m == 1049 && !on) cx = saved_x, cy = saved_y;
+                break;
+            }
+        }
+        break;
+    }
+    case 'n':
+        if (par(0, 0) == 5) reply("\033[0n");
+        else if (par(0, 0) == 6) {
+            char b[24];
+            snprintf(b, sizeof b, "\033[%d;%dR", cy - (origin_mode ? sc_top : 0) + 1, cx + 1);
+            reply(b);
+        }
+        break;
+    case 'c':
+        if (par(0, 0) == 0) reply("\033[?1;2c");
+        break;
+    case 'g': case 'q': case 't': case 'p': case 'i': break;
+    default: csi(c);
+    }
+}
+
+static void vt52_esc(int c) {
+    tst = 0;
+    switch (c) {
+    case 'A': if (cy > 0) cy--; break;
+    case 'B': if (cy < rows - 1) cy++; break;
+    case 'C': if (cx < cols - 1) cx++; break;
+    case 'D': if (cx > 0) cx--; break;
+    case 'F': gset[0] = '0'; break;
+    case 'G': gset[0] = 'B'; break;
+    case 'H': cx = cy = 0; break;
+    case 'I': term_ri(); break;
+    case 'J': anp = 0; csi('J'); break;
+    case 'K': anp = 0; csi('K'); break;
+    case 'Y': tst = 6; break;
+    case 'Z': reply("\033/Z"); break;
+    case '<': term = 1; break; /* into ANSI mode */
+    }
+    wrap_pending = false;
+}
+
+static void term_putc(int c) {
+    /* strings to skip: OSC (window titles), DCS, APC, PM and SOS, up to BEL or ESC \ */
+    if (tst == 5) {
+        if (c == 7 || c == 0x9C) tst = 0;
+        else if (c == 27) tst = 8;
+        return;
+    }
+    if (tst == 8) {
+        tst = c == '\\' ? 0 : 5;
+        return;
+    }
+    if (tst == 6) { /* VT52 ESC Y row col */
+        cy = c - 32;
+        if (cy < 0) cy = 0;
+        if (cy >= rows) cy = rows - 1;
+        tst = 7;
+        return;
+    }
+    if (tst == 7) {
+        cx = c - 32;
+        if (cx < 0) cx = 0;
+        if (cx >= cols) cx = cols - 1;
+        tst = 0;
+        wrap_pending = false;
+        return;
+    }
+    if (c < 32 || c == 127) {
+        switch (c) {
+        case 7: con_bell(); return;
+        case 8:
+            if (cx > 0) cx--;
+            wrap_pending = false;
+            return;
+        case 9: {
+            int nx = (cx / 8 + 1) * 8;
+            cx = nx >= cols ? cols - 1 : nx;
+            return;
+        }
+        case 10: case 11: case 12:
+            if (term == 3) cx = 0; /* a dumb terminal takes LF as a new line */
+            wrap_pending = false;
+            term_lf();
+            return;
+        case 13:
+            cx = 0;
+            wrap_pending = false;
+            return;
+        case 14: gl = 1; return;
+        case 15: gl = 0; return;
+        case 24: case 26: tst = 0; return;
+        case 27:
+            if (term != 3) {
+                tst = 1;
+                u_need = 0;
+            }
+            return;
+        }
+        return;
+    }
+    if (tst == 1) {
+        if (term == 2) {
+            vt52_esc(c);
+            return;
+        }
+        tst = 0;
+        switch (c) {
+        case '[':
+            tst = 2;
+            anp = 0;
+            apar[0] = 0;
+            apriv = false;
+            ainter = 0;
+            return;
+        case ']': case 'P': case 'X': case '^': case '_': tst = 5; return;
+        case '(': case ')': g_which = c == ')'; tst = 3; return;
+        case '*': case '+': case '#': case '%': case ' ': g_which = -1; tst = 3; return;
+        case '7':
+            saved_x = cx, saved_y = cy, saved_gl = gl, saved_attr_fg = fg, saved_attr_bg = bg;
+            return;
+        case '8':
+            cx = saved_x, cy = saved_y, gl = saved_gl, fg = saved_attr_fg, bg = saved_attr_bg;
+            update_attr();
+            wrap_pending = false;
+            return;
+        case 'D': term_lf(); return;
+        case 'E': cx = 0; wrap_pending = false; term_lf(); return;
+        case 'M': term_ri(); return;
+        case 'c': term_reset(); con_page(); return;
+        case 'Z': reply("\033[?1;2c"); return;
+        }
+        return; /* = > H \ and the rest: nothing to do */
+    }
+    if (tst == 3) { /* the set ESC ( or ESC ) names */
+        if (g_which >= 0) gset[g_which] = c == '0' ? '0' : 'B';
+        tst = 0;
+        return;
+    }
+    if (tst == 2) {
+        if (c >= '0' && c <= '9') {
+            if (anp == 0) anp = 1;
+            if (apar[anp - 1] < 10000) apar[anp - 1] = apar[anp - 1] * 10 + (c - '0');
+        } else if (c == ';' || c == ':') {
+            if (anp == 0) anp = 1;
+            if (anp < 8) apar[anp++] = 0;
+        } else if (c == '?')
+            apriv = true;
+        else if (c >= 0x20 && c <= 0x2F)
+            ainter = (char)c;
+        else if (c == '>' || c == '=' || c == '<')
+            ainter = (char)c;
+        else if (c >= 0x40 && c <= 0x7E) {
+            tst = 0;
+            term_csi(c);
+        }
+        return;
+    }
+    /* text: UTF-8, with a lone byte from 0xA0 up read as Latin-1 */
+    if (u_need) {
+        if ((c & 0xC0) == 0x80) {
+            u_cp = (u_cp << 6) | (uint32_t)(c & 0x3F);
+            if (--u_need == 0) term_char(u_cp);
+            return;
+        }
+        u_need = 0;
+    }
+    if (c >= 0xC2 && c <= 0xDF) u_need = 1, u_cp = (uint32_t)(c & 0x1F);
+    else if (c >= 0xE0 && c <= 0xEF) u_need = 2, u_cp = (uint32_t)(c & 0x0F);
+    else if (c >= 0xF0 && c <= 0xF4) u_need = 3, u_cp = (uint32_t)(c & 0x07);
+    else if (c < 0x80 || c >= 0xA0) term_char((uint32_t)c);
+}
+
 void con_putc(int c) {
     if (!ready) return;
     c &= 0xFF;
     if (cursor_drawn) cursor_erase();
+    written = true;
+    if (term) {
+        term_putc(c);
+        return;
+    }
     switch (ast) {
     case 0:
         if (c >= 32 && c != 127)

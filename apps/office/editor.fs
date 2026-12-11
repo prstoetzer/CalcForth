@@ -202,7 +202,7 @@ CREATE WITH$ 54 ALLOT
   S" Ctrl+K                          cut the line" PAGE-LINE
   S" Ctrl+P                          copy the line" PAGE-LINE
   S" Ctrl+U                          put the lines back" PAGE-LINE
-  S"       (lines cut or copied one after another go together)" PAGE-LINE
+  S"   (lines cut or copied one after another go together)" PAGE-LINE
   S" Ctrl+F or F4                    find" PAGE-LINE
   S" Ctrl+G or F5                    find again" PAGE-LINE
   S" Ctrl+R or F6                    replace" PAGE-LINE

@@ -11,8 +11,9 @@
 #include "console.h"
 #include "lcd.h"
 #include "gfx.h"
+#include "sound.h"
 
-static uint16_t gcolor = 0xFFFF;
+uint16_t gcolor = 0xFFFF;   /* COLOR: the drawing colour (also image.c's) */
 
 /* ---------------- console ---------------- */
 static void w_font(void) {
@@ -30,8 +31,91 @@ static void w_palette_store(void) {
 static void w_palette_fetch(void) { push(con_get_palette((int)pop())); }
 static void w_status_on(void) { con_status_enable(true); vm.out_col = 0; }
 static void w_status_off(void) { con_status_enable(false); vm.out_col = 0; }
+static void w_status_q(void) { push(FLAG(con_status_enabled())); }
+
+/* ---------------- terminal emulation ---------------- */
+static void w_terminal_mode(void) {
+    cell m = pop();
+    if (m < 0 || m > 3) forth_throw(ERR_RANGE);
+    con_set_term((int)m);
+    vm.out_col = 0;
+}
+static void w_terminal_mode_fetch(void) { push(con_term_mode()); }
+
+/* TERMINAL-KEY ( key -- c-addr u ): the bytes a key sends to a remote computer */
+static void w_terminal_key(void) {
+    static char out[16];
+    int k = (int)pop(), mode = con_term_mode();
+    int base = k & 0xFF, mods = 0, n = 0;
+    bool alt = (k & KMOD_ALT) != 0;
+    if (k & KMOD_SHIFT) mods |= 1;
+    if (alt) mods |= 2;
+    if (k & KMOD_CTRL) mods |= 4;
+    char fin = 0, tilde = 0;
+    switch (base) {
+    case K_UP: fin = 'A'; break;
+    case K_DOWN: fin = 'B'; break;
+    case K_RIGHT: fin = 'C'; break;
+    case K_LEFT: fin = 'D'; break;
+    case K_HOME: fin = 'H'; break;
+    case K_END: fin = 'F'; break;
+    case K_INSERT: tilde = 2; break;
+    case K_DELETE: tilde = 3; break;
+    case K_PGUP: tilde = 5; break;
+    case K_PGDN: tilde = 6; break;
+    case K_F1: case K_F2: case K_F3: case K_F4: fin = (char)('P' + base - K_F1); break;
+    case K_F5: tilde = 15; break;
+    case K_F6: tilde = 17; break;
+    case K_F7: tilde = 18; break;
+    case K_F8: tilde = 19; break;
+    case K_F9: tilde = 20; break;
+    case K_F10: tilde = 21; break;
+    case K_F11: tilde = 23; break;
+    case K_F12: tilde = 24; break;
+    case K_CAPS: case K_POWER: case K_BREAK: push((cell)out); push(0); return;
+    }
+    if (mode == 2) { /* VT52: arrows, Home and PF1-PF3 */
+        if (fin && fin != 'F' && fin != 'S') n = snprintf(out, sizeof out, "\033%c", fin);
+        else if (fin || tilde == 3) n = tilde == 3 ? snprintf(out, sizeof out, "\177") : 0;
+    } else if (mode == 3) { /* dumb: no keys for moving about */
+        if (tilde == 3) n = snprintf(out, sizeof out, "\177");
+    } else if (fin) {
+        bool cursor = fin <= 'D' || fin == 'H' || fin == 'F';
+        if (mods) n = snprintf(out, sizeof out, "\033[1;%d%c", mods + 1, fin);
+        else if (!cursor || con_term_app_cursor()) n = snprintf(out, sizeof out, "\033O%c", fin);
+        else n = snprintf(out, sizeof out, "\033[%c", fin);
+    } else if (tilde) {
+        if (mods) n = snprintf(out, sizeof out, "\033[%d;%d~", tilde, mods + 1);
+        else n = snprintf(out, sizeof out, "\033[%d~", tilde);
+    }
+    if (!fin && !tilde) {
+        if (alt) out[n++] = 27;
+        if (base == K_ENTER) out[n++] = '\r';
+        else if (base == K_BS) out[n++] = mode == 1 || mode == 0 ? 127 : 8;
+        else if (base == K_TAB && (k & KMOD_SHIFT) && mode < 2) n += snprintf(out + n, sizeof out - n, "\033[Z");
+        else if (base < 0x80) out[n++] = (char)base;
+        else if (base >= 0xA0) { /* a Latin-1 letter, as UTF-8 */
+            out[n++] = (char)(0xC0 | (base >> 6));
+            out[n++] = (char)(0x80 | (base & 0x3F));
+        }
+    }
+    push((cell)out);
+    push(n);
+}
+
+/* TERMINAL-REPLY ( -- c-addr u ): what the remote computer asked the terminal for */
+static void w_terminal_reply(void) {
+    static uint8_t out[64];
+    int n = con_term_reply(out, (int)sizeof out);
+    push((cell)out);
+    push(n);
+}
+
+extern bool io_raw_keys;
+static void w_raw_keys(void) { io_raw_keys = pop() != 0; }
 static void w_cursor_on(void) { con_cursor_enable(true); }
 static void w_cursor_off(void) { con_cursor_enable(false); }
+static void w_cursor_tick(void) { con_cursor_keep(); }
 static void w_cols(void) { push(hal_console_cols()); }
 static void w_rows(void) { push(hal_console_rows()); }
 static void w_serial_on(void) { serial_echo = true; }
@@ -137,12 +221,17 @@ static void w_tone(void) {
 static void w_sound(void) {
     cell f = pop();
     music_stop();
-    if (f > 0)
-        hal_tone((uint32_t)f, (uint32_t)f, music_volume());
-    else
-        hal_tone(0, 0, 0);
+    if (!snd_tone(f > 0 ? (uint32_t)f : 0, f > 0 ? music_volume() : 0)) {
+        if (f > 0)
+            hal_tone((uint32_t)f, (uint32_t)f, music_volume());
+        else
+            hal_tone(0, 0, 0);
+    }
 }
-static void w_quiet(void) { music_stop(); }
+static void w_quiet(void) {   /* the tune, the tone, and the sample engine */
+    music_stop();
+    snd_stop_all();
+}
 static void w_beep(void) { music_tone(1000, 80); }
 static void w_volume(void) { music_set_volume((int)pop()); }
 static void w_volume_fetch(void) { push(music_volume()); }
@@ -409,9 +498,16 @@ const cword_t sys_words[] = {
     {"PALETTE@", w_palette_fetch, 0},
     {"STATUS-ON", w_status_on, 0},
     {"STATUS-OFF", w_status_off, 0},
+    {"STATUS?", w_status_q, 0},
+    {"TERMINAL-MODE", w_terminal_mode, 0},
+    {"TERMINAL-MODE@", w_terminal_mode_fetch, 0},
+    {"TERMINAL-KEY", w_terminal_key, 0},
+    {"TERMINAL-REPLY", w_terminal_reply, 0},
+    {"RAW-KEYS", w_raw_keys, 0},
     {"STATUS-UPDATE", w_status_update, 0},
     {"CURSOR-ON", w_cursor_on, 0},
     {"CURSOR-OFF", w_cursor_off, 0},
+    {"CURSOR-TICK", w_cursor_tick, 0},
     {"COLS", w_cols, 0},
     {"ROWS", w_rows, 0},
     {"SERIAL-ON", w_serial_on, 0},

@@ -695,6 +695,7 @@ static void w_catch(void) {
         vm.lp = f.lp;
         unwind_input(f.isp);
         push(vm.throw_code);
+        if (vm.throw_code != ERR_ABORTQ) vm.abort_msg = NULL; /* caught: not for a later error */
     }
 }
 

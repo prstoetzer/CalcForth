@@ -194,16 +194,36 @@ CREATE LOGIN-NOTE 60 ALLOT   0 LOGIN-NOTE C!
   #STA 1- SEL MIN 0 MAX TO SEL
   SEL TOP < IF SEL TO TOP THEN  SEL TOP 20 + < 0= IF SEL 19 - TO TOP THEN
   20 0 DO TOP I + #STA < 0= IF LEAVE THEN  TOP I + NEAREST 2 I + TOP I + SEL = STA-ROW LOOP ;
-: MAP-VIEW ( -- )   \ the area around you, the range set in My station
-  1 22 CLEAR-ROWS
-  APRS-RANGE S>F 111E0 F/ 2.4E0 F* 10E0 F* F>S 1 MAX {: sy :}
+16 CONSTANT #TAGS   CREATE TAGS #TAGS 3 * CELLS ALLOT   0 VALUE #TAGGED   \ the names on the map
+: TAG@ ( i -- x y w )  3 * CELLS TAGS + DUP @ OVER CELL+ @ ROT 2 CELLS + @ ;
+: TAG! ( x y w -- )
+  #TAGGED #TAGS < 0= IF 2DROP DROP EXIT THEN
+  #TAGGED 3 * CELLS TAGS + >R  R@ 2 CELLS + !  R@ CELL+ !  R> !  #TAGGED 1+ TO #TAGGED ;
+: OVERLAP? ( x y w i -- flag )   \ would a name at x y, w wide, touch name i?
+  TAG@ {: x y w x2 y2 w2 :}
+  y y2 - ABS 12 <  x x2 w2 + < AND  x2 x w + < AND ;
+: CLEAR? ( x y w -- flag )   \ is there room for a name there?
+  #TAGGED 0 ?DO 2 PICK 2 PICK 2 PICK I OVERLAP? IF 2DROP DROP FALSE UNLOOP EXIT THEN LOOP 2DROP DROP TRUE ;
+: NAME-AT ( x y c-addr u -- )   \ a name by a dot, on its right or else its left, not over another
+  {: x y a u | ny w :}
+  u 6 * TO w  y 6 - 14 MAX 162 MIN TO ny
+  x 4 + w + 320 <  x 4 + ny w CLEAR? AND IF x 4 + ELSE
+    x 4 - w -  DUP 0< 0=  OVER ny w CLEAR? AND 0= IF DROP EXIT THEN THEN
+  DUP ny w TAG!  WHITE COLOR ny a u XY-TEXT ;
+: STATION-NAME ( ix -- )
+  DUP ST-LAT DUP ST-LON LL>XY 2DUP ON-MAP? IF ROT ST-CALL 9 MIN NAME-AT ELSE 2DROP DROP THEN ;
+: STATION-DOT ( ix -- )  GREEN COLOR DUP ST-LAT ST-LON 2 MAP-DOT ;
+: AREA-VIEW ( -- )   \ the area around you, the range set in My station
+  1 22 CLEAR-ROWS  0 TO #TAGGED
+  APRS-RANGE S>F 111E0 F/ 2.4E0 F* 10E0 F* F>S 1 MAX {: sy | sx :}
+  sy 2* S>F HOME-LAT DEG>RAD FCOS 0.2E0 FMAX F/ F>S TO sx     \ as many km across as up, twice over
   0 14 320 160 MAP-AT
-  HOME-LON 10E0 F* F>S sy - HOME-LAT 10E0 F* F>S sy 2/ + sy 2* sy MAP-VIEW
-  DRAW-WORLD  GRAY COLOR S" apps/world/borders.dat" DRAW-FILE
+  HOME-LON 10E0 F* F>S sx 2/ -  HOME-LAT 10E0 F* F>S sy 2/ +  sx sy MAP-VIEW
+  NAVY COLOR MAP-X MAP-Y MAP-W MAP-H FILL-RECT                     \ the finer coastline
+  GRAY COLOR S" apps/world/borders.dat" DRAW-FILE  GREEN COLOR S" apps/world/coast.dat" DRAW-FILE
   DARK-GRAY COLOR HOME-LAT HOME-LON APRS-RANGE S>F MAP-CIRCLE
-  #STA 0 ?DO GREEN COLOR I ST-LAT I ST-LON 2 MAP-DOT
-    I ST-LAT I ST-LON LL>XY 2DUP 14 174 WITHIN SWAP 0 300 WITHIN AND IF
-      WHITE COLOR SWAP 4 + SWAP 6 - I ST-CALL 6 MIN XY-TEXT ELSE 2DROP THEN LOOP
+  #STA 0 ?DO I NEAREST STATION-NAME LOOP   \ the nearest named first
+  #STA 0 ?DO I STATION-DOT LOOP
   CYAN COLOR HOME-LAT HOME-LON 3 MAP-DOT
   MAP-WHOLE
   GRAY COLOR 0 15 <$ APRS-RANGE N>$ $+ S"  km around you; " $+ #STA N>$ $+ S"  stations" $+ $> AT-TEXT ;
@@ -214,7 +234,7 @@ CREATE LOGIN-NOTE 60 ALLOT   0 LOGIN-NOTE C!
     I MSG C@ 53 > IF 2 I 2* 4 + I MSG COUNT 53 /STRING 51 MIN AT-TEXT THEN THEN LOOP ;
 : DRAW ( -- )
   <$ S" APRS  " $+ MY-CALL $+ NEW-MSGS IF S"   (new message)" $+ THEN $> TITLE-BAR
-  VIEW CASE 0 OF LIST-VIEW ENDOF 1 OF MAP-VIEW ENDOF MSG-VIEW ENDCASE
+  VIEW CASE 0 OF LIST-VIEW ENDOF 1 OF AREA-VIEW ENDOF MSG-VIEW ENDCASE
   BLACK TEXT-BG ! GRAY COLOR $CLEAR STATE$ COUNT $+ LOGIN-NOTE C@ IF S"   " $+ LOGIN-NOTE COUNT $+ THEN
   0 23 53 $AT-FIELD
   S" Tab view, Enter station, M message, R, F1, Esc" KEY-BAR ;
@@ -224,7 +244,7 @@ CREATE LOGIN-NOTE 60 ALLOT   0 LOGIN-NOTE C!
   <$ ix ST-LAT 4 F>$ $+ S" , " $+ ix ST-LON 4 F>$ $+ S"   " $+ ix ST-LAT ix ST-LON 6 LATLON>GRID $+ $> PAGE-LINE
   <$ ix KM N>$ $+ S"  km, heading " $+ HOME-LAT HOME-LON ix ST-LAT ix ST-LON GC-BEARING 0 F>$ $+
     S"  deg" $+ $> PAGE-LINE
-  <$ S" Heard " $+ ix ST-WHEN AGE$ $+ S"  ago; symbol " $+ ix ST-SYM SWAP $C+ $C+ $> PAGE-LINE
+  <$ S" Heard " $+ ix ST-WHEN AGO+ S" ; symbol " $+ ix ST-SYM SWAP $C+ $C+ $> PAGE-LINE
   ix ST-NOTE PAGE-LINE
   WAIT-PAGE ;
 : APRS-HELP ( -- )

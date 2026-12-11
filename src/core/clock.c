@@ -283,6 +283,10 @@ static const char *const zones[][2] = {
     {"Etc/UTC", "UTC0"},
 };
 
+const char *clock_zone_name(int i) {
+    return i >= 0 && i < (int)(sizeof zones / sizeof zones[0]) ? zones[i][0] : NULL;
+}
+
 static bool same_name(const char *s, size_t n, const char *z) {
     size_t k = strlen(z);
     if (k != n) return false;
