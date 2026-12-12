@@ -65,7 +65,7 @@ DECIMAL
   SKIP-BL  DUP IF OVER C@ SEP? IF 1 /STRING THEN THEN
   R> R> SWAP ;
 : FIELD# ( c-addr u n -- field u2 )   \ field n, counting from 1
-  {: n :}  n 1 ?DO NEXT-FIELD 2DROP LOOP  NEXT-FIELD 2SWAP 2DROP ;
+  {: n :}  n 1 MAX 1 ?DO NEXT-FIELD 2DROP LOOP  NEXT-FIELD 2SWAP 2DROP ;
 : NUMBER? ( c-addr u -- flag ) ( F: -- r | )
   TRIM DUP 0= IF 2DROP FALSE EXIT THEN  SI>F ;
 : PAIR? ( c-addr u -- n ) ( F: -- x y | x | )   \ 0, 1 or 2 numbers

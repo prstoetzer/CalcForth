@@ -57,7 +57,7 @@ DECIMAL
 : AFTER? ( i j -- flag )   \ should quake i come after quake j?
   ORDER IF Q-MAG SWAP Q-MAG > ELSE Q-WHEN SWAP Q-WHEN U> THEN ;
 : SORT ( -- )   \ an insertion sort, with the spare place after the last
-  #Q 1 ?DO
+  #Q 1 MAX 1 ?DO   \ (none or one: nothing to sort)
     I Q MAX-Q Q /Q MOVE  I
     BEGIN DUP 0> IF DUP 1- MAX-Q AFTER? ELSE FALSE THEN
     WHILE DUP 1- Q OVER Q /Q MOVE 1- REPEAT

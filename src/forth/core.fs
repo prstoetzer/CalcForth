@@ -44,13 +44,15 @@
   CR ."   FILL-CIRCLE ELLIPSE TRIANGLE GTEXT BLIT RGB"
   CR ." Sound: TONE BEEP SOUND QUIET PLAY VOLUME"
   CR ." System: BATTERY BACKLIGHT KBD-BACKLIGHT .FREE"
-  CR ."   .TIME SET-TIME POWER-OFF REBOOT BOOTSEL"
+  CR ."   .TIME SET-TIME POWER-OFF REBOOT BOOTSEL USB-DRIVE"
   [DEFINED] WIFI-SETUP [IF]
   CR ." Network: WIFI-SETUP .WIFI PING CURL WGET"
   CR ."   HTTP-GET TCP-CONNECT TELNET-ON NTP-SYNC"
   [THEN]
   CR ." Keys: Brk (Shift+Esc) or Ctrl-C stops a program"
   CR ."   Up/Down recall lines, Tab completes words"
+  CR ." New to Forth? The menu's Tools have a Forth tutor:"
+  CR ."   INCLUDE apps/tools/tutor.fs  TUTOR"
   CR ;
 
 : .ABOUT ( -- )
@@ -61,3 +63,9 @@
   [DEFINED] WIFI-SETUP [IF]
   ." Network: Wi-Fi, TCP, UDP, DNS, HTTP(S), NTP, telnet." CR
   [THEN] ;
+
+\ Background jobs (EVERY AFTER STOP-JOB STOP-JOBS PAUSE, in C): the list
+: JOBS ( -- )  CR 16 0 DO I JOB? ?DUP IF ( ms xt )
+    I 2 .R SPACE  SWAP DUP 0< IF ." once  " DROP ELSE ." every " . ." ms  " THEN
+    >NAME ?DUP IF NAME>STRING TYPE ELSE ." (no name)" THEN CR THEN LOOP ;
+

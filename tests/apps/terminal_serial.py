@@ -6,7 +6,7 @@ Prints PASS/FAIL lines and a count; exits 1 if anything failed.
 
     python3 tests/apps/terminal_serial.py build/host/calcforth
 """
-import os, pty, select, shutil, sys, tempfile, termios, time, tty
+import os, pty, select, shutil, subprocess, sys, tempfile, termios, time, tty
 
 BIN = os.path.realpath(sys.argv[1])
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
@@ -59,6 +59,7 @@ def check(name, ok):
 
 
 pump(1)
+send((': DOWNLOADS$ S" %s" ;\r' % os.path.join(work, 'dl')).encode(), 0.5)   # not the computer's /downloads
 send(b'INCLUDE apps/net/terminal.fs\r', 2)
 send(b'TERMINAL\r', 1.5)
 send(b'\r', 2)                         # connect: GP4 and GP5 at 9600 baud
@@ -70,6 +71,62 @@ check('what the device sends is shown', b'PONG from the device' in out)
 os.write(dev_master, b'\x1b[2J\x1b[5;10HAT 5,10')
 pump(1.5)
 check('the device can drive the screen (VT100)', b'AT 5,10' in out)
+
+
+def relay(cmd, t=40):
+    """Run cmd as the device's side of the wire until it ends."""
+    global out
+    p = subprocess.Popen(cmd, cwd=src, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, bufsize=0)
+    end = time.time() + t
+    while time.time() < end:
+        r, _, _ = select.select([fd, dev_master, p.stdout], [], [], 0.05)
+        if fd in r:
+            try:
+                out += os.read(fd, 65536)
+            except OSError:
+                pass
+        if dev_master in r:
+            data = os.read(dev_master, 65536)
+            try:
+                p.stdin.write(data)
+            except OSError:
+                pass
+        if p.stdout in r:
+            data = os.read(p.stdout.fileno(), 65536)
+            if not data:
+                break
+            os.write(dev_master, data)
+    else:
+        p.kill()
+    p.wait()
+    pump(2)
+
+
+# file transfers started at the device's end: the Terminal begins receiving
+src = os.path.join(work, 'src')
+os.makedirs(src)
+payload = bytes(range(256)) * 40 + b'the end\n'
+with open(os.path.join(src, 'sent.bin'), 'wb') as f:
+    f.write(payload)
+dl = os.path.join(work, 'dl')
+if shutil.which('sz'):
+    relay(['sz', 'sent.bin'])
+    got = os.path.join(dl, 'sent.bin')
+    check('ZMODEM from the device starts by itself, into the downloads folder',
+          os.path.exists(got) and open(got, 'rb').read() == payload)
+    send(b' ', 1)                      # the key that clears the message
+    if os.path.exists(got):
+        os.remove(got)
+if shutil.which('gkermit'):
+    relay(['gkermit', '-X', '-P', '-i', '-s', 'sent.bin'])
+    got = os.path.join(dl, 'sent.bin')
+    check('Kermit from the device starts by itself',
+          os.path.exists(got) and open(got, 'rb').read() == payload)
+    send(b' ', 1)
+os.write(dev_master, b'still here\r\n')
+pump(1.5)
+check('the session carries on after a transfer', b'still here' in out)
 os.kill(pid, 15)
 try:
     os.waitpid(pid, 0)

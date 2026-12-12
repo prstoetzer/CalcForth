@@ -14,6 +14,7 @@ CREATE GAME-MENU
   ," snake" ," Snake" ," eat, grow, don't bite yourself"
   ," breakout" ," Breakout" ," knock out the bricks"
   ," lander" ," Lander" ," land gently on the pad"
+  ," chip8" ," CHIP-8" ," the old games of the COSMAC VIP"
   ," " ," Puzzles" ," "
   ," blocks" ," Blocks" ," fill lines with falling blocks"
   ," merge" ," 2048" ," slide and join the tiles"

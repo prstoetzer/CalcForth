@@ -508,6 +508,39 @@ static void w_http_post(void) { /* ( body u type u url u -- fileid ior ) */
 
 static void w_http_status(void) { push(http_last_status()); }
 
+static void w_http_header(void) { /* ( c-addr u -- ) a header line, "Name: value", for the next request */
+    cell n = pop();
+    const char *h = (const char *)pop();
+    int r = http_add_header(h, n < 0 ? 0 : (int)n);
+    if (r) forth_throw(r);
+}
+
+static void w_http_request(void) { /* ( body u type u url u method u -- fileid ior ) */
+    static char url[512], type[80], method[16];
+    snprintf(method, sizeof method, "%s", str_arg());
+    snprintf(url, sizeof url, "%s", str_arg());
+    snprintf(type, sizeof type, "%s", str_arg());
+    cell n = pop();
+    const void *body = (const void *)pop();
+    for (char *m = method; *m; m++) *m = (char)upcase((unsigned char)*m);
+    cell fid;
+    int status;
+    int r = http_open(method, url, n > 0 ? body : NULL, n > 0 ? (uint32_t)n : 0, type, &fid, &status);
+    push(r ? 0 : fid);
+    push(r);
+}
+
+static void w_http_type(void) { /* ( -- c-addr u ) the last response's Content-Type, lower case, as image/png */
+    const char *t = http_last_type();
+    push((cell)t);
+    push((cell)strlen(t));
+}
+
+static void w_http_length(void) { /* ( -- n ) the last response's length, -1 if it did not say */
+    int64_t l = http_last_length();
+    push(l < 0 || l > (int64_t)CELL_MAX ? -1 : (cell)l);
+}
+
 /* Text from the web is UTF-8; the console has Latin-1 glyphs plus a few
  * box-drawing characters, so map what can be shown. */
 static uint32_t u8cp;
@@ -666,28 +699,35 @@ static void w_wget(void) {
 
 /* ---------------- TLS, time and telnet ---------------- */
 
+/* the certificates in a PEM file on the card become the trusted ones: 0, or an ior */
+static int load_ca(const char *path, int *count) {
+    void *h;
+    if (!fs_ready()) return ERR_NO_MEDIA;
+    fs_stat_t st;
+    if (fs_stat(path, &st) || !st.exists || st.size > 64 * 1024) return ERR_NO_FILE;
+    char *pem = (char *)heap_alloc((size_t)st.size + 1);
+    if (!pem) return ERR_ALLOCATE;
+    uint32_t got = 0;
+    if (fs_open(path, FS_READ, &h)) {
+        heap_free(pem);
+        return ERR_NO_FILE;
+    }
+    fs_read(h, pem, (uint32_t)st.size, &got);
+    fs_close(h);
+    pem[got] = 0;
+    int r = net_tls_set_ca(pem, got, count);
+    heap_free(pem);
+    return r;
+}
+
 static void w_tls_ca(void) {
     char *s;
     cell n = parse_name(&s);
     if (n == 0) forth_throw(ERR_ZERO_NAME);
     const char *path = cstr_tmp(s, n);
-    void *h;
-    if (!fs_ready()) forth_throw(ERR_NO_MEDIA);
-    fs_stat_t st;
-    if (fs_stat(path, &st) || !st.exists || st.size > 64 * 1024) fail(ERR_NO_FILE, path);
-    char *pem = (char *)heap_alloc((size_t)st.size + 1);
-    if (!pem) forth_throw(ERR_ALLOCATE);
-    uint32_t got = 0;
-    if (fs_open(path, FS_READ, &h)) {
-        heap_free(pem);
-        fail(ERR_NO_FILE, path);
-    }
-    fs_read(h, pem, (uint32_t)st.size, &got);
-    fs_close(h);
-    pem[got] = 0;
     int count = 0;
-    int r = net_tls_set_ca(pem, got, &count);
-    heap_free(pem);
+    int r = load_ca(path, &count);
+    if (r == ERR_NO_FILE) fail(r, path);
     if (r) fail(r, "no certificates could be read from that file");
     char b[64];
     snprintf(b, sizeof b, "%d certificate%s loaded", count, count == 1 ? "" : "s");
@@ -696,6 +736,12 @@ static void w_tls_ca(void) {
 }
 
 static void w_tls_ca_off(void) { check(net_tls_set_ca(NULL, 0, NULL)); }
+/* TLS-CA-FILE ( c-addr u -- ior ) TLS-CA without the words, for programs */
+static void w_tls_ca_file(void) {
+    int count = 0;
+    push(load_ca(str_arg(), &count));
+}
+static void w_tls_ca_q(void) { push(FLAG(net_tls_verifying())); }   /* TLS-CA? ( -- flag ) */
 
 static void w_ntp_sync(void) { push(net_ntp_sync(true)); }
 static void w_ntp_server(void) {
@@ -802,10 +848,16 @@ const cword_t net_words[] = {
     {"HTTP-GET", w_http_get, 0},
     {"HTTP-POST", w_http_post, 0},
     {"HTTP-STATUS", w_http_status, 0},
+    {"HTTP-HEADER", w_http_header, 0},
+    {"HTTP-REQUEST", w_http_request, 0},
+    {"HTTP-LENGTH", w_http_length, 0},
+    {"HTTP-TYPE", w_http_type, 0},
     {"CURL", w_curl, 0},
     {"WGET", w_wget, 0},
     {"TLS-CA", w_tls_ca, 0},
     {"TLS-CA-OFF", w_tls_ca_off, 0},
+    {"TLS-CA-FILE", w_tls_ca_file, 0},
+    {"TLS-CA?", w_tls_ca_q, 0},
     {"NTP-SYNC", w_ntp_sync, 0},
     {"NTP-SERVER", w_ntp_server, 0},
     {"NTP-SERVER@", w_ntp_server_fetch, 0},

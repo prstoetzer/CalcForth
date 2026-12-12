@@ -17,9 +17,14 @@
 \ apps/net/known_hosts.
 \
 \ In a session every key goes to the other computer, Esc and Ctrl-C
-\ included, except Brk (Shift+Esc), which opens the terminal's own menu.
+\ included, except Brk (Shift+Esc), which opens the terminal's own menu:
+\ S sends a file and R receives files, with ZMODEM, YMODEM, XMODEM, Kermit
+\ or as plain text (apps/net/termxfer.fs); what comes goes into /downloads.
+\ ZMODEM or Kermit started at the other end (sz, kermit -s) starts
+\ receiving by itself.
 
 [UNDEFINED] UART-OPEN [IF] .( Terminal needs CalcForth 1.2.6 or later ) CR ABORT [THEN]
+REQUIRE apps/lib/require.fs   \ (so that termxfer.fs's libraries load again each time)
 REQUIRE apps/lib/screen.fs
 REQUIRE apps/lib/tcp.fs
 DECIMAL
@@ -305,10 +310,30 @@ CREATE CMD3 3 ALLOT
   PROTO P-SERIAL = IF CONN UART-AVAILABLE EXIT THEN
   [DEFINED] BT-AVAILABLE [IF] PROTO BT-PROTO? IF CONN BT-AVAILABLE EXIT THEN [THEN]
   CONN SOCKET-AVAILABLE ;
+\ file transfers: termxfer.fs, loaded when one is wanted. ZMODEM and Kermit
+\ begun by the other computer start one by themselves: the bytes from the
+\ start of the ZMODEM header or Kermit packet are kept for it to read first.
+CREATE AUTO$ 64 ALLOT   0 VALUE #AUTO   0 VALUE XFER-WHAT
+: TRANSFER ( what -- )  TO XFER-WHAT  S" apps/net/termxfer.fs" INCLUDED  0 TO #AUTO ;
+: AUTO-AT ( c-addr u -- n kind | -1 0 )   \ where a transfer begins in what came, and its kind
+  0 ?DO
+    DUP I + C@ 42 = IF   \ ** ZDLE B: ZMODEM's first header
+      DUP I + 4 S\" **\x18B" COMPARE 0= IF DROP I [CHAR] Z UNLOOP EXIT THEN THEN
+    DUP I + C@ 1 = IF   \ SOH, a length, packet 0, S: Kermit's Send-Init
+      DUP I + 2 + C@ BL = OVER I + 3 + C@ [CHAR] S = AND IF DROP I [CHAR] K UNLOOP EXIT THEN THEN
+  LOOP DROP -1 0 ;
+: AUTO-START ( n -- flag )   \ true if a transfer began in the n bytes in IN-BUF (and has run)
+  IN-BUF OVER AUTO-AT ?DUP 0= IF 2DROP FALSE EXIT THEN
+  {: n at kind :}
+  IN-BUF at + AUTO$ n at - 64 MIN DUP TO #AUTO MOVE
+  kind TRANSFER  TRUE ;
 : PUMP ( -- flag )   \ show what has come; true if anything did
   AVAILABLE DUP 0< IF DROP TRUE TO ENDED FALSE EXIT THEN
   ?DUP 0= IF FALSE EXIT THEN
   512 MIN IN-BUF SWAP CONN READ-FILE  OVER 0= OR IF DROP TRUE TO ENDED FALSE EXIT THEN
+  PROTO P-TELNET <> IF   \ (telnet would need its escapes undone first)
+    DUP AUTO-START IF DROP TRUE EXIT THEN
+  THEN
   0 TO #OUT
   IN-BUF SWAP BOUNDS ?DO I C@ PROTO P-TELNET = IF TBYTE ELSE OUT-C THEN LOOP
   OUT-BUF #OUT TYPE  TRUE ;
@@ -343,9 +368,11 @@ CREATE KBUF 40 ALLOT   0 VALUE #K
 \ the terminal's own menu, drawn over the bottom of the screen
 : BAR ( c-addr u -- )  DARK-GRAY COLOR 0 300 320 20 FILL-RECT  YELLOW COLOR  2 304 2SWAP DARK-GRAY GTEXT-BG ;
 : TERM-MENU ( -- flag )   \ true: disconnect
-  S" C carry on, D disconnect, L letters size" BAR  GETKEY  REDRAW
+  S" C carry on, D disconnect, L letters, S send, R receive" BAR  GETKEY  REDRAW
   CASE
     [CHAR] d OF TRUE ENDOF   [CHAR] D OF TRUE ENDOF
+    [CHAR] s OF [CHAR] S TRANSFER FALSE ENDOF   [CHAR] S OF [CHAR] S TRANSFER FALSE ENDOF
+    [CHAR] r OF [CHAR] R TRANSFER FALSE ENDOF   [CHAR] R OF [CHAR] R TRANSFER FALSE ENDOF
     [CHAR] l OF CREC R-FONT @ 1+ 3 MOD DUP CREC R-FONT ! FONT STATUS-OFF RESIZED FALSE ENDOF
     [CHAR] L OF CREC R-FONT @ 1+ 3 MOD DUP CREC R-FONT ! FONT STATUS-OFF RESIZED FALSE ENDOF
     FALSE SWAP

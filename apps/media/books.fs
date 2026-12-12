@@ -98,92 +98,136 @@ CREATE PATH$ 256 ALLOT   0 VALUE DD-AT   0 VALUE DD-FROM
 : IN-BOOK ( href-addr u -- c-addr u )  OPF-NAME COUNT RELATIVE ;   \ from the package
 CREATE TOC-NAME 256 ALLOT
 
-\ The spine: the parts in reading order, as paths; each with a heading from the table of contents
-\ All in one piece of the heap while the text is made (11 KB), then freed
-8000 CONSTANT /POOL   300 CONSTANT #SPINE-MAX   200 CONSTANT #MAN-MAX
-0 VALUE POOL   0 VALUE #POOL   0 VALUE SPINE   0 VALUE #SPINE   0 VALUE LABELS
-0 VALUE MAN-IDS   0 VALUE MAN-HREFS   0 VALUE #MAN
-: BOOK-MEMORY ( -- flag )   \ the pool, the parts and their headings, and the manifest
-  /POOL #SPINE-MAX 2* #MAN-MAX 2* + CELLS + ALLOCATE IF DROP FALSE EXIT THEN
-  DUP TO POOL  /POOL + DUP TO SPINE  #SPINE-MAX CELLS + DUP TO LABELS
-  #SPINE-MAX CELLS + DUP TO MAN-IDS  #MAN-MAX CELLS + TO MAN-HREFS  TRUE ;
-: FREE-BOOK-MEMORY ( -- )  POOL ?DUP IF FREE DROP 0 TO POOL THEN ;
+\ A file of the book, read through a window of 4 KB: its tags one at a time,
+\ so a package or a table of contents of any length takes little memory.
+\ The file is first taken out of the ZIP into TEMP-NAME.
+4096 CONSTANT /WIN   CREATE WIN /WIN ALLOT   0 VALUE #WIN   0 VALUE WIN-FID   0 VALUE WIN-EOF
+CREATE TAG$ 1024 ALLOT   0 VALUE #TAG   CREATE LABEL$ 120 ALLOT
+: WIN-OPEN ( -- flag )   \ TEMP-NAME, from its start
+  TEMP-NAME COUNT R/O OPEN-FILE IF DROP FALSE EXIT THEN TO WIN-FID  0 TO #WIN  FALSE TO WIN-EOF  TRUE ;
+: WIN-CLOSE ( -- )  WIN-FID ?DUP IF CLOSE-FILE DROP 0 TO WIN-FID THEN ;
+: WIN-FILL ( -- )   \ the window topped up from the file
+  WIN-EOF #WIN /WIN = OR IF EXIT THEN
+  WIN #WIN + /WIN #WIN - WIN-FID READ-FILE IF DROP 0 THEN
+  DUP 0= IF TRUE TO WIN-EOF THEN  #WIN + TO #WIN ;
+: WIN-DROP ( n -- )   \ the first n bytes of the window are done with
+  #WIN MIN >R  WIN R@ + WIN #WIN R@ - MOVE  #WIN R> - TO #WIN ;
+: WIN-FIND ( c-addr u -- n | -1 )   \ where text is in the window, filling it as need be
+  {: a u | n :}
+  BEGIN
+    WIN-FILL  WIN #WIN a u SEARCH IF DROP WIN - EXIT THEN 2DROP
+    WIN-EOF IF -1 EXIT THEN
+    #WIN u - 0 MAX DUP 0= IF DROP /WIN 2/ THEN WIN-DROP   \ keep what could be the start of it
+  AGAIN ;
+: WIN-TAG ( -- name-addr u attrs-addr u true | false )   \ the next tag; its text is in TAG$
+  S" <" WIN-FIND DUP 0< IF DROP FALSE EXIT THEN  WIN-DROP
+  S" >" WIN-FIND DUP 0< IF DROP FALSE EXIT THEN
+  DUP 1- 1023 MIN DUP TO #TAG  WIN 1+ TAG$ ROT MOVE  1+ WIN-DROP
+  TAG$ #TAG 2DUP BEGIN DUP WHILE OVER C@ DUP BL 1+ U< SWAP [CHAR] / = OR 0= WHILE 1 /STRING REPEAT THEN
+  ( tag u rest u )  2SWAP 2 PICK - 2SWAP TRUE ;
+: WIN-TEXT ( end-addr u -- c-addr u )   \ the text up to an end tag, in LABEL$, without tags
+  {: a u :}  a u WIN-FIND DUP 0< IF DROP #WIN THEN 1000 MIN   ( n )
+  WIN OVER LABEL$ 1+ 118 <OUT HTML>OUT OUT-TRIM OUT-LEN LABEL$ C!  u + WIN-DROP  LABEL$ COUNT ;
+: SAME-NAME? ( name-addr u c-addr2 u2 -- flag )  S=I ;
+
+\ The spine: the parts in reading order, as paths, each with a heading from the
+\ table of contents. Strings are kept in a pool that grows; each part has its
+\ place in the pool for its path, for its heading, and (while the package is
+\ read) for the id of the item it reads, found again through a table of 256 lists.
+0 VALUE POOL   0 VALUE /POOL   0 VALUE #POOL   0 VALUE #SPINE
+0 VALUE SPINE   0 VALUE LABELS   0 VALUE IDREFS   0 VALUE CHAIN   0 VALUE HEADS
+: FREE-BOOK-MEMORY ( -- )
+  POOL ?DUP IF FREE DROP 0 TO POOL THEN  SPINE ?DUP IF FREE DROP 0 TO SPINE THEN ;
 : POOL+ ( c-addr u -- offset | -1 )   \ a string kept (a byte of length, then it)
-  255 MIN #POOL OVER + 1+ /POOL > IF 2DROP -1 EXIT THEN
+  255 MIN  #POOL OVER + 1+ /POOL > IF
+    POOL /POOL 3 * 2/ 4096 MAX 2 PICK + 1+ DUP >R RESIZE IF R> 2DROP 2DROP -1 EXIT THEN TO POOL R> TO /POOL THEN
   #POOL >R  DUP POOL #POOL + C!  POOL #POOL + 1+ SWAP DUP >R MOVE  #POOL R> + 1+ TO #POOL  R> ;
 : POOL@ ( offset -- c-addr u )  DUP 0< IF DROP 0 0 ELSE POOL + COUNT THEN ;
-: NEXT-TAG ( c-addr u name-addr n -- rest-addr rest-u attrs-addr attrs-u true | false )
-  \ the next <name ...> in the text: what is in it, and the text after it
-  {: a u nm n :}
-  a u BEGIN
-    2DUP [CHAR] < INDEX-OF DUP 0< IF DROP 2DROP FALSE EXIT THEN 1+ /STRING
-    2DUP nm n PREFIX? IF
-      OVER n + C@ DUP BL 1+ U< OVER [CHAR] / = OR SWAP [CHAR] > = OR IF
-        n /STRING 2DUP [CHAR] > INDEX-OF DUP 0< IF DROP 2DROP FALSE EXIT THEN
-        >R OVER R@  2SWAP R> 1+ /STRING 2SWAP TRUE EXIT THEN
-    THEN
-  AGAIN ;
+: HASH ( c-addr u -- n )  0 -ROT BOUNDS ?DO 31 * I C@ + $FFFF AND LOOP 255 AND ;
+: CHAIN-ALL ( list -- )   \ the table of lists, for the strings of a list (IDREFS or SPINE)
+  HEADS 256 CELLS -1 FILL
+  #SPINE 0 ?DO DUP I CELLS + @ POOL@ HASH CELLS HEADS +  DUP @ CHAIN I CELLS + !  I SWAP ! LOOP DROP ;
+: FIND-IN ( c-addr u list start -- i | -1 )   \ the next part from start whose string in the list is this
+  {: a u list i :}
+  BEGIN i 0< 0= WHILE list i CELLS + @ POOL@ a u COMPARE 0= IF i EXIT THEN  CHAIN i CELLS + @ TO i REPEAT -1 ;
+: FIRST-IN ( c-addr u list -- i | -1 )  >R 2DUP HASH CELLS HEADS + @ R> SWAP FIND-IN ;
+: COUNT-PARTS ( -- n )   \ the itemrefs in the package
+  0  WIN-OPEN 0= IF EXIT THEN
+  BEGIN WIN-TAG WHILE 2DROP S" itemref" SAME-NAME? IF 1+ THEN REPEAT  WIN-CLOSE ;
+: SPINE-MEMORY ( n -- flag )   \ for n parts: the parts' paths, headings, ids, lists, and the pool
+  1 MAX DUP TO #SPINE  4 * 256 + CELLS ALLOCATE IF DROP FALSE EXIT THEN
+  DUP TO SPINE  #SPINE CELLS + DUP TO LABELS  #SPINE CELLS + DUP TO IDREFS
+  #SPINE CELLS + DUP TO CHAIN  #SPINE CELLS + TO HEADS
+  SPINE #SPINE 3 * CELLS -1 FILL
+  4096 ALLOCATE IF DROP FREE-BOOK-MEMORY FALSE EXIT THEN TO POOL  4096 TO /POOL  0 TO #POOL  TRUE ;
+: IDS ( -- )   \ each part's item, by its id
+  WIN-OPEN 0= IF EXIT THEN  0
+  BEGIN WIN-TAG WHILE
+    2SWAP S" itemref" SAME-NAME? IF
+      ROT DUP #SPINE < IF >R S" idref" ATTR IF POOL+ ELSE -1 THEN IDREFS R@ CELLS + !  R> 1+ ELSE NIP NIP THEN
+    ELSE 2DROP THEN
+  REPEAT DROP  WIN-CLOSE ;
 0 VALUE TOC-HREF   0 VALUE NAV-HREF                   \ in POOL: the NCX, or EPUB 3's nav page
-: MANIFEST ( -- )   \ each item's id and address
-  0 TO #MAN  -1 TO TOC-HREF  -1 TO NAV-HREF
-  WORK WORK-LEN BEGIN S" item" NEXT-TAG WHILE      ( rest u attrs u )
-    #MAN #MAN-MAX < IF
-      2DUP S" id" ATTR IF POOL+ ELSE -1 THEN MAN-IDS #MAN CELLS + !
-      2DUP S" href" ATTR IF XML-UNESCAPE POOL+ ELSE -1 THEN DUP MAN-HREFS #MAN CELLS + !
-      >R 2DUP S" properties" ATTR IF S" nav" SEARCH NIP NIP IF R@ TO NAV-HREF THEN THEN
-      2DUP S" media-type" ATTR IF S" application/x-dtbncx+xml" COMPARE 0= IF R@ TO TOC-HREF THEN THEN
-      R> DROP  #MAN 1+ TO #MAN
-    THEN 2DROP
-  REPEAT ;
-: HREF-OF ( id-addr u -- offset | -1 )
-  #MAN 0 ?DO 2DUP MAN-IDS I CELLS + @ POOL@ COMPARE 0= IF 2DROP MAN-HREFS I CELLS + @ UNLOOP EXIT THEN LOOP
-  2DROP -1 ;
-: SPINE+ ( c-addr u -- )   \ a part, by its path
-  #SPINE #SPINE-MAX < 0= IF 2DROP EXIT THEN
-  POOL+ DUP 0< IF DROP EXIT THEN  SPINE #SPINE CELLS + !  -1 LABELS #SPINE CELLS + !  #SPINE 1+ TO #SPINE ;
-: SPINE-LIST ( -- )
-  0 TO #SPINE
-  WORK WORK-LEN BEGIN S" itemref" NEXT-TAG WHILE
-    S" idref" ATTR IF HREF-OF DUP 0< 0= IF POOL@ IN-BOOK SPINE+ ELSE DROP THEN THEN
-  REPEAT ;
-: META ( name-addr u dest -- )   \ dc:title or dc:creator, as text
+: ITEM ( attrs u -- )   \ an item of the manifest: the parts that read it get its path
+  {: a u | toc? nav? first p ia il :}
+  a u S" media-type" ATTR IF S" application/x-dtbncx+xml" COMPARE 0= TO toc? THEN
+  a u S" properties" ATTR IF S" nav" SEARCH NIP NIP TO nav? THEN
+  -1 TO first  a u S" id" ATTR IF TO il TO ia  ia il IDREFS FIRST-IN TO first THEN
+  toc? nav? OR first 0< 0= OR 0= IF EXIT THEN          \ a picture, a style sheet: not needed
+  a u S" href" ATTR 0= IF EXIT THEN  XML-UNESCAPE IN-BOOK POOL+ TO p
+  toc? IF p TO TOC-HREF THEN  nav? IF p TO NAV-HREF THEN
+  first BEGIN DUP 0< 0= WHILE
+    p OVER CELLS SPINE + !  CHAIN SWAP CELLS + @ >R ia il IDREFS R> FIND-IN
+  REPEAT DROP ;
+: ITEMS ( -- )
+  -1 TO TOC-HREF  -1 TO NAV-HREF
+  WIN-OPEN 0= IF EXIT THEN
+  BEGIN WIN-TAG WHILE 2SWAP S" item" SAME-NAME? IF ITEM ELSE 2DROP THEN REPEAT  WIN-CLOSE ;
+: META ( name-addr u dest -- )   \ dc:title or dc:creator, as text, from the start of the package
   >R 0 R@ C!  WORK WORK-LEN 2SWAP ELEMENT IF R@ 1+ 79 <OUT XML>OUT OUT-TRIM OUT-LEN R@ C! THEN R> DROP ;
+: TO-CARD ( c-addr u -- flag )   \ a file of the book, taken out into TEMP-NAME
+  ZIP-FIND 0= IF FALSE EXIT THEN  TEMP-NAME COUNT ZIP-EXTRACT 0= ;
+: TITLES ( -- )   \ the title and author, from the first 8 KB of the package
+  8192 ALLOCATE IF DROP EXIT THEN TO WORK
+  TEMP-NAME COUNT R/O OPEN-FILE IF DROP FREE-WORK EXIT THEN {: f :}
+  WORK 8192 f READ-FILE IF DROP 0 THEN TO WORK-LEN  f CLOSE-FILE DROP
+  S" dc:title" BOOK-TITLE META  S" dc:creator" BOOK-AUTHOR META  FREE-WORK ;
 : PACKAGE ( -- flag )   \ the package: title, author, the parts and the table of contents
-  OPF-NAME COUNT READ-PART 0= IF FALSE EXIT THEN
-  S" dc:title" BOOK-TITLE META  S" dc:creator" BOOK-AUTHOR META
-  0 TO #POOL  MANIFEST SPINE-LIST
-  FREE-WORK  #SPINE 0> ;
+  OPF-NAME COUNT TO-CARD 0= IF FALSE EXIT THEN
+  TITLES
+  COUNT-PARTS DUP 0= IF EXIT THEN  SPINE-MEMORY 0= IF S" Not enough memory to read the book" SAY FALSE EXIT THEN
+  IDS  IDREFS CHAIN-ALL  ITEMS
+  SPINE CHAIN-ALL                                   \ the lists, now for finding parts by their path
+  #SPINE 0> ;
 
 \ The table of contents: a heading for each part that starts a chapter
 : LABEL! ( label-addr u href-addr u -- )   \ a heading for the part at that address
-  TOC-NAME COUNT RELATIVE {: la lu pa pu :}
-  #SPINE 0 ?DO
-    LABELS I CELLS + @ 0< IF SPINE I CELLS + @ POOL@ pa pu COMPARE 0= IF
-      la lu POOL+ LABELS I CELLS + !  UNLOOP EXIT THEN THEN
-  LOOP ;
-CREATE LABEL$ 120 ALLOT
-: NCX ( -- )   \ EPUB 2: navPoints, each a navLabel's text and a content's src
-  WORK WORK-LEN BEGIN S" navPoint" NEXT-TAG WHILE
-    2DROP  2DUP S" text" ELEMENT IF LABEL$ 1+ 118 <OUT XML>OUT OUT-TRIM OUT-LEN LABEL$ C! ELSE 0 LABEL$ C! THEN
-    2DUP S" content" NEXT-TAG IF S" src" ATTR IF XML-UNESCAPE LABEL$ COUNT 2SWAP LABEL! THEN 2DROP THEN
+  TOC-NAME COUNT RELATIVE SPINE FIRST-IN {: la lu i :}
+  BEGIN i 0< 0= WHILE
+    LABELS i CELLS + @ 0< IF la lu POOL+ LABELS i CELLS + ! EXIT THEN   \ the first heading for a part
+    SPINE i CELLS + @ POOL@ CHAIN i CELLS + @ >R SPINE R> FIND-IN TO i
   REPEAT ;
-: NAV ( -- )   \ EPUB 3: the links of the nav page
-  WORK WORK-LEN BEGIN S" a" NEXT-TAG WHILE                ( rest u attrs u )
-    S" href" ATTR IF XML-UNESCAPE 2>R
-      2DUP S" </a>" SEARCH IF DROP >R OVER R> OVER - ELSE 2DROP OVER 0 THEN   \ its text, up to </a>
-      LABEL$ 1+ 118 <OUT HTML>OUT OUT-TRIM OUT-LEN LABEL$ C!
-      LABEL$ COUNT 2R> LABEL! THEN
+: NCX ( -- )   \ EPUB 2: navPoints, each a navLabel's text, then a content's src
+  0 LABEL$ C!
+  BEGIN WIN-TAG WHILE
+    2SWAP 2DUP S" text" SAME-NAME? IF 2DROP 2DROP S" </text>" WIN-TEXT 2DROP ELSE
+      S" content" SAME-NAME? IF S" src" ATTR IF XML-UNESCAPE LABEL$ COUNT 2SWAP LABEL! THEN ELSE 2DROP THEN THEN
+  REPEAT ;
+: NAV ( -- )   \ EPUB 3: the links of the nav page, each an href and its text
+  BEGIN WIN-TAG WHILE
+    2SWAP S" a" SAME-NAME? IF S" href" ATTR IF XML-UNESCAPE 2>R S" </a>" WIN-TEXT 2R> LABEL! THEN
+    ELSE 2DROP THEN
   REPEAT ;
 : CONTENTS ( -- )   \ from the NCX, or else the nav page
-  TOC-HREF 0< 0= IF TOC-HREF POOL@ IN-BOOK 2DUP TOC-NAME PLACE READ-PART IF NCX FREE-WORK EXIT THEN THEN
-  NAV-HREF 0< 0= IF NAV-HREF POOL@ IN-BOOK 2DUP TOC-NAME PLACE READ-PART IF NAV FREE-WORK THEN THEN ;
+  TOC-HREF 0< 0= IF TOC-HREF POOL@ 2DUP TOC-NAME PLACE TO-CARD IF WIN-OPEN IF NCX WIN-CLOSE EXIT THEN THEN THEN
+  NAV-HREF 0< 0= IF NAV-HREF POOL@ 2DUP TOC-NAME PLACE TO-CARD IF WIN-OPEN IF NAV WIN-CLOSE THEN THEN THEN ;
 
 \ ---------------------------------------------------------------- making the text
 : TEXT-LINE ( c-addr u -- )  TEXT-FID WRITE-LINE DROP ;
 : HEADED? ( fid -- flag )   \ does the text start with a heading (character 1)?
   {: f :}
   BEGIN PAD 80 f READ-LINE IF 2DROP FALSE EXIT THEN WHILE
-    ?DUP IF PAD C@ 1 = EXIT THEN
+    IF PAD C@ 1 = EXIT THEN                      \ the first line with something on it
   REPEAT DROP FALSE ;
 CREATE COPY-BUF 512 ALLOT
 : APPEND ( fid -- )   \ the rest of a file, onto the book's text
@@ -204,9 +248,9 @@ CREATE COPY-BUF 512 ALLOT
 : MAKE-BOOK ( -- flag )
   BOOK COUNT ZIP-OPEN IF S" Not an EPUB book (not a ZIP file)" SAY FALSE EXIT THEN
   OPF-PATH 0= IF ZIP-CLOSE S" Not an EPUB book: no container.xml" SAY FALSE EXIT THEN
+  MAKE-CACHE                                            \ the package and contents are read from there
   PACKAGE 0= IF ZIP-CLOSE WHY C@ 0= IF S" The book's list of parts could not be read" SAY THEN FALSE EXIT THEN
   CONTENTS  TRUE TO HTML-HEADS
-  MAKE-CACHE
   TEXT-NAME COUNT W/O CREATE-FILE IF DROP ZIP-CLOSE S" Could not write on the card" SAY FALSE EXIT THEN
   TO TEXT-FID
   BOOK-TITLE C@ IF <$ 1 $C+ BOOK-TITLE COUNT $+ $> TEXT-LINE THEN
@@ -222,7 +266,6 @@ CREATE COPY-BUF 512 ALLOT
   0 BOOK-TITLE C!  0 BOOK-AUTHOR C!  0 WHY C!
   S" Reading the book's list of parts..." PROGRESS
   B-FREE                                                \ the list of files' memory, for now
-  BOOK-MEMORY 0= IF S" Not enough memory to read the book" SAY FALSE EXIT THEN
   MAKE-BOOK  FREE-BOOK-MEMORY ;
 
 \ ---------------------------------------------------------------- reading

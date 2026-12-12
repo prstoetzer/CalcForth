@@ -11,6 +11,9 @@ an independent implementation of each piece.
 
   ssh_lab.py LOG [--key ed25519|ecdsa|rsa] [--hostalg NAMES] [--kex NAMES]
              [--cipher NAMES] [--mac NAMES] [--kbd] [--no-strict] [--port N] [--any]
+             [--sftp DIR]
+With --sftp it serves SFTP on the files in DIR, when the client asks for
+that subsystem; any command asked for with exec is answered "ran: ..."
 It waits for 10.77.0.1 (made when CalcForth joins CalcLab), and serves one
 connection.  User n0call, password "made-up pw"."""
 import base64, hashlib, hmac, os, socket, struct, sys, time
@@ -343,6 +346,29 @@ def session(s, opt):
             r.u32(), r.u32()
             log('pty', term.decode(), cols, rows, 'modes', r.str().hex())
         log('channel request', what.decode())
+        if what == b'subsystem':
+            name = r.str()
+            log('subsystem', name.decode())
+            if name == b'sftp' and opt['sftp']:
+                if reply:
+                    c.send(bytes([99]) + u32(theirs))
+                sftp_serve(c, theirs, window, maxpkt, opt['sftp'])
+                return
+            c.send(bytes([100]) + u32(theirs))
+            continue
+        if what == b'exec':
+            cmd = r.str()
+            log('exec', cmd.decode())
+            if reply:
+                c.send(bytes([99]) + u32(theirs))
+            c.send(bytes([94]) + u32(theirs) + string(b'ran: ' + cmd + b'\n'))
+            c.send(bytes([98]) + u32(theirs) + string(b'exit-status') + b'\0' + u32(0))
+            c.send(bytes([96]) + u32(theirs))
+            c.send(bytes([97]) + u32(theirs))
+            while c.recv()[0] not in (97, 1):
+                pass
+            log('exec done')
+            return
         if reply:
             c.send(bytes([99]) + u32(theirs))
         if what == b'shell':
@@ -426,15 +452,160 @@ def session(s, opt):
         pass
 
 
+def sftp_serve(c, theirs, window, maxpkt, root):
+    """SFTP version 3 (draft-ietf-secsh-filexfer-02) over the channel, on the
+    files in root, which nothing may leave."""
+    root = os.path.realpath(root)
+    handles, st = {}, {'window': window, 'n': 1, 'done': False}
+    inbuf = bytearray()
+
+    def u64(n): return struct.pack('>Q', n)
+
+    def out(data):
+        while data:
+            while st['window'] == 0 and not st['done']:
+                message(c.recv())
+            k = min(len(data), st['window'], maxpkt)
+            c.send(bytes([94]) + u32(theirs) + string(data[:k]))
+            st['window'] -= k
+            data = data[k:]
+
+    def reply(t, rid, payload=b''):
+        out(u32(len(payload) + 5) + bytes([t]) + u32(rid) + payload)
+
+    def status(rid, code, msg='ok'):
+        reply(101, rid, u32(code) + string(msg.encode()) + string(b'en'))
+
+    def local(p):
+        full = os.path.realpath(os.path.join(root, p.decode('utf-8').lstrip('/')))
+        if full != root and not full.startswith(root + os.sep):
+            raise PermissionError(p)
+        return full
+
+    def attrs(path):
+        s_ = os.stat(path)
+        return u32(1 | 4 | 8) + u64(s_.st_size) + u32(s_.st_mode) + u32(int(s_.st_atime)) + u32(int(s_.st_mtime))
+
+    def packet(p):
+        t = p[0]
+        if t == 1:   # INIT
+            log('sftp init', struct.unpack('>I', p[1:5])[0])
+            out(u32(5) + bytes([2]) + u32(3))
+            return
+        r = Reader(p[1:])
+        rid = r.u32()
+        try:
+            if t == 3:   # OPEN
+                path, flags = r.str(), r.u32()
+                mode = 'rb'
+                if flags & 2:
+                    mode = 'r+b' if not flags & 0x10 and os.path.exists(local(path)) else 'wb'
+                    if flags & 4:
+                        mode = 'ab'
+                f = open(local(path), mode)
+                h = b'h%d' % st['n']; st['n'] += 1
+                handles[h] = f
+                log('sftp open', path.decode(), flags)
+                reply(102, rid, string(h))
+            elif t == 4:   # CLOSE
+                h = r.str()
+                obj = handles.pop(h)
+                if hasattr(obj, 'close'):
+                    obj.close()
+                status(rid, 0)
+            elif t == 5:   # READ
+                h = r.str(); off = struct.unpack('>Q', r.b[r.i:r.i + 8])[0]; r.i += 8; n = r.u32()
+                f = handles[h]; f.seek(off); data = f.read(min(n, 32768))
+                if data:
+                    reply(103, rid, string(data))
+                else:
+                    status(rid, 1, 'end of file')
+            elif t == 6:   # WRITE
+                h = r.str(); off = struct.unpack('>Q', r.b[r.i:r.i + 8])[0]; r.i += 8; data = r.str()
+                f = handles[h]; f.seek(off); f.write(data)
+                status(rid, 0)
+            elif t in (7, 17):   # LSTAT, STAT
+                reply(105, rid, attrs(local(r.str())))
+            elif t == 8:   # FSTAT
+                reply(105, rid, attrs(handles[r.str()].name))
+            elif t in (9, 10):   # SETSTAT, FSETSTAT
+                status(rid, 0)
+            elif t == 11:   # OPENDIR
+                path = local(r.str())
+                names = sorted(os.listdir(path))
+                h = b'd%d' % st['n']; st['n'] += 1
+                handles[h] = [path, names]
+                reply(102, rid, string(h))
+            elif t == 12:   # READDIR: a few at a time
+                path, names = handles[r.str()]
+                if not names:
+                    status(rid, 1, 'no more')
+                else:
+                    batch, names[:] = names[:3], names[3:]
+                    body = u32(len(batch))
+                    for n in batch:
+                        body += string(n.encode()) + string(n.encode()) + attrs(os.path.join(path, n))
+                    reply(104, rid, body)
+            elif t == 13:   # REMOVE
+                path = r.str(); os.remove(local(path)); log('sftp remove', path.decode()); status(rid, 0)
+            elif t == 14:   # MKDIR
+                path = r.str(); os.mkdir(local(path)); log('sftp mkdir', path.decode()); status(rid, 0)
+            elif t == 15:   # RMDIR
+                os.rmdir(local(r.str())); status(rid, 0)
+            elif t == 16:   # REALPATH
+                path = r.str()
+                full = local(path)
+                name = ('/' + os.path.relpath(full, root)).replace('/.', '/') if full != root else '/'
+                reply(104, rid, u32(1) + string(name.encode()) + string(name.encode()) + u32(0))
+            elif t == 18:   # RENAME
+                a, b = r.str(), r.str()
+                if os.path.exists(local(b)):
+                    status(rid, 4, 'there already')
+                else:
+                    os.rename(local(a), local(b)); log('sftp rename', a.decode(), b.decode()); status(rid, 0)
+            else:
+                status(rid, 8, 'not supported')
+        except FileNotFoundError:
+            status(rid, 2, 'no such file')
+        except PermissionError:
+            status(rid, 3, 'not allowed')
+        except (KeyError, OSError) as ex:
+            status(rid, 4, str(ex))
+
+    def message(m):
+        if m[0] == 94:
+            r = Reader(m[1:]); r.u32()
+            data = r.str()
+            inbuf.extend(data)
+            c.send(bytes([93]) + u32(theirs) + u32(len(data)))
+            while len(inbuf) >= 4 and len(inbuf) >= 4 + struct.unpack('>I', inbuf[:4])[0]:
+                n = struct.unpack('>I', inbuf[:4])[0]
+                p = bytes(inbuf[4:4 + n])
+                del inbuf[:4 + n]
+                packet(p)
+        elif m[0] == 93:
+            r = Reader(m[1:]); r.u32()
+            st['window'] += r.u32()
+        elif m[0] in (96, 97, 1):
+            st['done'] = True
+
+    while not st['done']:
+        message(c.recv())
+    log('sftp done')
+    c.send(bytes([97]) + u32(theirs))
+
+
 def options(argv):
     opt = {'key': 'ed25519', 'kex': ['curve25519-sha256', 'curve25519-sha256@libssh.org', 'ecdh-sha2-nistp256'],
            'cipher': ['aes128-gcm@openssh.com', 'aes256-gcm@openssh.com', 'aes128-ctr', 'aes256-ctr'],
            'mac': ['hmac-sha2-256-etm@openssh.com', 'hmac-sha2-256'], 'kbd': False, 'strict': True,
-           'port': 2222, 'any': False, 'hostalg': None}
+           'port': 2222, 'any': False, 'hostalg': None, 'sftp': None}
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ('--key', '--port'):
+        if a == '--sftp':
+            opt['sftp'] = argv[i + 1]; i += 1
+        elif a in ('--key', '--port'):
             opt[a[2:]] = argv[i + 1] if a == '--key' else int(argv[i + 1]); i += 1
         elif a in ('--kex', '--cipher', '--mac', '--hostalg'):
             opt[a[2:]] = argv[i + 1].split(','); i += 1

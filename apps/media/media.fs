@@ -1,5 +1,6 @@
 \ media.fs -- a menu of the programs for music, pictures, videos and
-\ books: a player for MOD, MIDI, MP3 and WAV files, a piano, a drawing
+\ books: a player for MOD, MIDI, MP3 and WAV files, a piano, a tracker
+\ for writing MOD songs, a drawing
 \ program, a picture viewer, a video player and a book reader.
 \   INCLUDE apps/media/media.fs   then   MEDIA
 \ Each program is loaded from the SD card when chosen and forgotten when it
@@ -18,6 +19,7 @@ CREATE MEDIA-MENU
   ," " ," Sound" ," "
   ," music" ," Music" ," MOD, MIDI, MP3 and WAV files"
   ," piano" ," Piano" ," play, record, keep as MIDI"
+  ," tracker" ," Tracker" ," write MOD songs, pattern by pattern"
   ," " ," Pictures and videos" ," "
   ," pictures" ," Pictures" ," JPEG, PNG, GIF and BMP"
   ," paint" ," Paint" ," draw, and keep as BMP"

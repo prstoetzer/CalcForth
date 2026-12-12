@@ -39,6 +39,7 @@ enum {
     OPT_BAUD,
     OPT_SERIAL,
     OPT_USB,
+    OPT_KEYBOARD, /* the layout of Bluetooth keyboards (kbdlayout.c) */
     OPT_COUNT
 };
 

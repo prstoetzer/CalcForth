@@ -15,7 +15,7 @@ CREATE HOME-MENU
   ," radio/radio" ," Radio"
   ," A logbook, callsign lookups, the band plan, the MUF, space weather, Moonbounce, spots, APRS, Morse code and station tools."
   ," tools/tools" ," Tools"
-  ," Calculators, graphs, equations, statistics, units, dates, character tables and electronics, with a Smith chart."
+  ," A Forth tutor, calculators, graphs, equations, statistics, units, dates, character tables and electronics, with a Smith chart."
   ," net/net" ," Internet"
   ," Weather, news, stock prices, Wikipedia, a web browser for text and gopher. They need a Pico 2 W on Wi-Fi."
   ," office/office" ," Office"

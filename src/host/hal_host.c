@@ -148,6 +148,7 @@ void hal_reboot(bool to_bootsel) {
 }
 
 const char *hal_platform_name(void) { return "Linux host"; }
+const char *hal_firmware_name(void) { return "calcforth-host"; }
 bool hal_interactive(void) { return host_interactive; }
 
 bool hal_read_line(char *buf, cell max, cell *len) {
@@ -214,6 +215,33 @@ void hal_serial_putc(int c) {
 }
 
 void hal_serial_flush(void) { fflush(stdout); }
+
+void hal_serial_raw(const uint8_t *p, int n) {
+    fflush(stdout);
+    while (n > 0) {
+        ssize_t k = write(1, p, (size_t)n);
+        if (k <= 0) return;
+        p += k, n -= (int)k;
+    }
+}
+
+/* CONSOLE-PORT: on a terminal, no output processing (LF to CR LF) either */
+static struct termios port_saved;
+static bool port_saved_ok;
+void hal_port_mode(bool on) {
+    if (!isatty(1)) return;
+    if (on) {
+        port_saved_ok = !tcgetattr(1, &port_saved);
+        struct termios t = port_saved;
+        cfmakeraw(&t);
+        t.c_cc[VMIN] = 0;
+        t.c_cc[VTIME] = 0;
+        if (port_saved_ok) tcsetattr(1, TCSANOW, &t);
+    } else if (port_saved_ok) {
+        tcsetattr(1, TCSANOW, &port_saved);
+    }
+}
+void hal_port_wait(void) { usleep(200); }
 
 int hal_console_cols(void) { return con_ready() ? con_cols() : 80; }
 int hal_console_rows(void) { return con_ready() ? con_rows() : 24; }
@@ -345,14 +373,8 @@ static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n) {
     memcpy(h + 4, type, 4);
     fwrite(h, 1, 8, f);
     if (n) fwrite(data, 1, n, f);
-    uint32_t c = crc(0, (const uint8_t *)type, 4);
-    c = crc(c ^ 0xFFFFFFFFu, data, n) ;
-    /* recompute properly over type+data */
-    uint8_t *tmp = malloc(n + 4);
-    memcpy(tmp, type, 4);
-    memcpy(tmp + 4, data, n);
-    c = crc(0, tmp, n + 4);
-    free(tmp);
+    uint32_t c = crc(0, (const uint8_t *)type, 4);   /* the CRC covers the type and the data */
+    if (n) c = crc(c, data, n);
     be32(h, c);
     fwrite(h, 1, 4, f);
 }
@@ -547,6 +569,8 @@ static int64_t real_us(void) {
 }
 int64_t hal_utc_us(void) { return real_us() + time_offset_us; }
 void hal_set_utc_us(int64_t us) { time_offset_us = us - real_us(); }
+int hal_usb_drive(bool on) { return on ? ERR_UNSUPPORTED : 0; } /* the computer's own disk is not lent out */
+int hal_usb_drive_state(void) { return 0; }
 bool hal_time_valid(void) { return true; }
 int hal_tz_default(int64_t utc) {
     time_t t = (time_t)utc;

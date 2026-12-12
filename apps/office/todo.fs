@@ -74,7 +74,7 @@ CREATE NEW$ 130 ALLOT
   a DUE ?DUP 0= IF 100000 THEN  b DUE ?DUP 0= IF 100000 THEN  2DUP <> IF < EXIT THEN 2DROP
   a BODY b BODY COMPARE 0< ;
 : SORT ( -- )   \ an insertion sort, with the spare place after the last task
-  #TASKS 1 ?DO
+  #TASKS 1 MAX 1 ?DO   \ (none or one: nothing to sort)
     I TASK MAX-TASKS TASK /TASK MOVE  I
     BEGIN DUP 0> IF MAX-TASKS OVER 1- KEY< ELSE FALSE THEN
     WHILE DUP 1- TASK OVER TASK /TASK MOVE 1- REPEAT

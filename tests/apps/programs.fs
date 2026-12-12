@@ -422,6 +422,40 @@ TEXT-NAME DELETE-FILE DROP
 FIRSTS FREE DROP LINES FREE DROP ITEMS FREE DROP
 -GOPHER-
 
+\ ---------------------------------------------------------------- the calculator
+
+MARKER -CALC-
+INCLUDE apps/tools/calc.fs
+: CALC-CLEAR ( -- )  BEGIN FDEPTH WHILE FDROP REPEAT  0 TO #CALC-IN  0 CALC-MSG C! ;
+: TYPE-KEYS ( c-addr u -- )  BOUNDS ?DO I C@ CALC-KEY LOOP ;
+: X= ( c-addr u -- ) ( F: want -- )  FDEPTH 1 > IF FOVER ELSE 0E0 THEN FSWAP 1E-9 CHECK-NEAR ;
+TRUE TO DEGREES?  FALSE TO ALG?  CALC-CLEAR
+S" 3 4" TYPE-KEYS CHAR + CALC-KEY  7E0 S" RPN: 3 4 + is 7" X=
+K-TAB CALC-KEY  ALG? S" Tab: algebraic entry" CHECK
+S" 2*(3+4)^2" TYPE-KEYS K-ENTER CALC-KEY  98E0 S" 2*(3+4)^2 is 98" X=
+FDEPTH 2 = S" one answer more" CHECK
+S" *2=" TYPE-KEYS  196E0 S" *2 starts from the answer" X=
+S" sin(30)+ans/392" TYPE-KEYS K-ENTER CALC-KEY  1E0 S" sin(30)+ans/392" X=
+FDEPTH 4 = S" four answers" CHECK
+S" (1+" TYPE-KEYS K-ENTER CALC-KEY  FDEPTH 4 = CALC-MSG COUNT S" Check the formula" COMPARE 0= AND S" a bad formula is not worked out" CHECK
+S" 2+nothing" TYPE-KEYS K-ENTER CALC-KEY  FDEPTH 4 = CALC-MSG COUNT S" Unknown word" COMPARE 0= AND S" an unknown name changes nothing" CHECK
+K-TAB CALC-KEY  ALG? 0= S" Tab: back to RPN" CHECK
+CALC-CLEAR
+-CALC-
+
+\ ---------------------------------------------------------------- the grapher
+
+MARKER -GRAPH-
+INCLUDE apps/tools/graph.fs
+: Y-AT ( c-addr u -- ) ( F: x -- y )   \ the formula at x, or a huge number if it is not one
+  EXPR 54 PLACE-MAX COMPILE-EXPR TO X  PLOT-XT IF PLOT-XT EXECUTE ELSE 1E30 THEN ;
+FALSE TO DEGREES?
+3E0 S" x^2 - 2" Y-AT 7E0 1E-9 S" the grapher: x^2 - 2 as on paper" CHECK-NEAR
+3E0 S" x sq 2 -" Y-AT 7E0 1E-9 S" the grapher: x sq 2 - in RPN" CHECK-NEAR
+1E0 S" 1/(x^2 + 1)" Y-AT 0.5E0 1E-9 S" the grapher: 1/(x^2 + 1)" CHECK-NEAR
+1E0 S" sin(" Y-AT 1E30 1E20 S" the grapher: sin( is no formula" CHECK-NEAR
+-GRAPH-
+
 \ ---------------------------------------------------------------- summary
 
 CR .( programs checks: ) #PASSED @ . .( passed, ) #FAILED @ . .( failed) CR

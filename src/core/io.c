@@ -8,12 +8,14 @@
 #include "forth.h"
 #include "hal.h"
 #include "console.h"
+#include "hw.h"
 
 bool serial_echo = true;
 bool remote_console = false; /* a telnet client shares the console */
 bool io_running = true;
 bool io_raw_keys = false; /* RAW-KEYS: Ctrl-C is a key, not a break */
 bool serial_raw = false;  /* TERMINAL-MODE: bytes go to the serial ports unchanged */
+bool port_mode = false;   /* CONSOLE-PORT is open: the serial links carry a program's bytes */
 
 #define KQ_SIZE 256
 static int kq[KQ_SIZE];
@@ -33,7 +35,7 @@ static unsigned sq_head, sq_tail;
 void forth_emit(int c) {
     c &= 0xFF;
     if (con_ready()) con_putc(c);
-    if (serial_echo || remote_console) hal_serial_putc(c);
+    if ((serial_echo || remote_console) && !port_mode) hal_serial_putc(c);
     if (c == '\n' || c == '\r')
         vm.out_col = 0;
     else if (c == 8) {
@@ -47,7 +49,7 @@ void forth_type(const char *s, cell n) {
     if (con_ready()) con_write(s, (int)n);
     for (cell i = 0; i < n; i++) {
         int c = (unsigned char)s[i];
-        if (serial_echo || remote_console) hal_serial_putc(c);
+        if ((serial_echo || remote_console) && !port_mode) hal_serial_putc(c);
         if (c == '\n' || c == '\r')
             vm.out_col = 0;
         else if (c == 8) {
@@ -301,10 +303,103 @@ static void serial_decode(int b) {
  * Escape that io_tick may add. */
 #define SQ_KEEP 2
 
-int io_serial_room(void) { return (int)((sq_tail + SQ_SIZE - sq_head - 1) % SQ_SIZE); }
+/* ---------------- the console port: CONSOLE-PORT ---------------- */
+/* While it is open, the bytes that come over the console's serial links
+ * (the USB-C port, the Pico's USB port, telnet, a Bluetooth terminal) go to
+ * the port byte for byte instead of becoming keys, and what the console
+ * prints stays on the screen, so the links carry only what a program
+ * writes to the port: a file transfer, say.  Brk on the PicoCalc's own
+ * keyboard still stops the program. */
+#define PQ_SIZE 4096
+static uint8_t pq[PQ_SIZE];
+static volatile unsigned pq_head, pq_tail;
+static uint32_t port_timeout_ms;
+static cell port_fid;
+
+static unsigned pq_count(void) { return (pq_head + PQ_SIZE - pq_tail) % PQ_SIZE; }
+
+static int port_read(void *h, void *buf, uint32_t n, uint32_t *got) {
+    uint8_t *p = (uint8_t *)buf;
+    *got = 0;
+    hal_serial_flush();
+    uint64_t start = hal_us();
+    while (!pq_count()) {
+        hal_poll();
+        if (vm.break_flag) return ERR_INTERRUPT;
+        if (port_timeout_ms && hal_us() - start >= (uint64_t)port_timeout_ms * 1000u) return ERR_HW_TIMEOUT;
+        hal_port_wait();
+    }
+    uint32_t k = 0;
+    while (k < n && pq_count()) {
+        p[k++] = pq[pq_tail];
+        pq_tail = (pq_tail + 1) % PQ_SIZE;
+    }
+    *got = k;
+    return 0;
+}
+static int port_write(void *h, const void *buf, uint32_t n) {
+    hal_serial_raw((const uint8_t *)buf, (int)n);
+    return vm.break_flag ? ERR_INTERRUPT : 0;
+}
+static int port_flush(void *h) {
+    hal_serial_flush();
+    return 0;
+}
+static int port_close(void *h) {
+    hal_serial_flush();
+    port_mode = false;
+    hal_port_mode(false);
+    pq_head = pq_tail = 0;
+    port_fid = 0;
+    return 0;
+}
+static int port_timeout(void *h, uint32_t ms) {
+    port_timeout_ms = ms;
+    return 0;
+}
+static int port_available(void *h) {
+    hal_poll();
+    return (int)pq_count();
+}
+static const stream_ops_t port_ops = {port_read, port_write, port_flush, port_close, port_timeout, port_available};
+
+/* the file id; bytes already waiting to become keys go to the port first */
+int io_port_open(cell *fid) {
+    if (port_mode) {
+        *fid = port_fid;
+        return 0;
+    }
+    int r = file_open_stream(&port_ops, NULL, fid);
+    if (r) return r;
+    pq_head = pq_tail = 0;
+    while (sq_tail != sq_head) {
+        pq[pq_head++] = sq[sq_tail];
+        sq_tail = (sq_tail + 1) % SQ_SIZE;
+    }
+    port_timeout_ms = 0;
+    port_fid = *fid;
+    forth_flush();
+    hal_serial_flush();
+    port_mode = true;
+    hal_port_mode(true);
+    return 0;
+}
+
+int io_serial_room(void) {
+    if (port_mode) return (int)(PQ_SIZE - 1 - pq_count());
+    return (int)((sq_tail + SQ_SIZE - sq_head - 1) % SQ_SIZE);
+}
 
 void io_serial_rx(int b) {
     b &= 0xFF;
+    if (port_mode) {   /* a byte for CONSOLE-PORT, as it came */
+        unsigned next = (pq_head + 1) % PQ_SIZE;
+        if (next != pq_tail) {
+            pq[pq_head] = (uint8_t)b;
+            pq_head = next;
+        }
+        return;
+    }
     if (sq_head == sq_tail && kq_free() >= SQ_KEEP) {
         serial_decode(b);
         return;
@@ -353,11 +448,17 @@ int forth_key_raw(void) {
         hal_poll();
         con_cursor_tick();
         hal_idle();
-        if (vm.break_flag) {
+        cell e = 0;
+        if (forth_idle_wanted()) {
+            waiting_for_key = false; /* a job running now is a program: Ctrl-C stops it */
+            e = forth_idle();
+            waiting_for_key = true;
+        }
+        if (e || vm.break_flag) {
             waiting_for_key = false;
             con_cursor_show(false);
             vm.break_flag = 0;
-            forth_throw(ERR_INTERRUPT);
+            forth_throw(e ? e : ERR_INTERRUPT);
         }
     }
     con_cursor_show(false);

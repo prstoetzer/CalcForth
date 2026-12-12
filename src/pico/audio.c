@@ -12,6 +12,16 @@
  * PWM's period, so the two keep step (the compare register takes each new
  * level at the PWM's next wrap).
  *
+ * The mixing runs on the second core: core 1 takes the DMA's interrupt,
+ * and sleeps between.  So music and sound effects cost the Forth program on
+ * core 0 nothing but the little the engine's words take to set them up, and
+ * a busy core 0 (an SD card transfer with interrupts off, say) does not
+ * stall the sound.  The engine's state is shared through a spin lock
+ * (hal_sound_lock), and anything that writes the flash first parks core 1
+ * in RAM (audio_core1_park), since core 1 runs from flash too.  Where
+ * there is no second core to start (an emulator), the interrupt stays on
+ * core 0, as it was before 1.3.
+ *
  * SPDX-License-Identifier: MIT
  */
 #include "pico/stdlib.h"
@@ -20,6 +30,7 @@
 #include "hardware/dma.h"
 #include "hardware/irq.h"
 #include "hardware/sync.h"
+#include "pico/multicore.h"
 #include "hal.h"
 #include "picocalc.h"
 #include "sound.h"
@@ -97,15 +108,58 @@ static void fill(int b) {
     ramp = r;
 }
 
-static void __isr dma_irq(void) {
+static spin_lock_t *engine_lock; /* the engine's state, shared by the two cores */
+
+static void __isr dma_irq(void) {   /* on core 1, or core 0 if core 1 is not there */
     for (int b = 0; b < 2; b++) {
         int c = chans[b];
         if (c >= 0 && (dma_hw->ints1 & (1u << c))) {
             dma_hw->ints1 = 1u << c;
             dma_channel_set_read_addr((uint)c, bufs[b], false);
+            uint32_t s = spin_lock_blocking(engine_lock);
             fill(b);
+            spin_unlock(engine_lock, s);
         }
     }
+}
+
+/* core 1: the mixer's interrupt, and sleep; flash writes park it (multicore lockout) */
+static volatile bool core1_up;
+static volatile bool irq_here;   /* the mixer's interrupt stayed on core 0 */
+static void core1_main(void) {
+    multicore_lockout_victim_init();
+    irq_add_shared_handler(DMA_IRQ_1, dma_irq, PICO_SHARED_IRQ_HANDLER_DEFAULT_ORDER_PRIORITY);
+    if (!irq_here) irq_set_enabled(DMA_IRQ_1, true);
+    core1_up = true;
+    for (;;) __wfi();
+}
+static void engine_lock_setup(void) {
+    if (!engine_lock) engine_lock = spin_lock_init((uint)spin_lock_claim_unused(true));
+}
+static void core1_start(void) {
+    if (core1_up || irq_here) return;
+    engine_lock_setup();
+    /* the reserved bits of the FIFO's status read 0 on the chip; anything
+     * else (an emulator without the second core) keeps the mixer here */
+    if (!(sio_hw->fifo_st & ~0xFu)) {
+        multicore_launch_core1(core1_main);
+        uint64_t until = time_us_64() + 100000;
+        while (!core1_up && time_us_64() < until) tight_loop_contents();
+    }
+    if (!core1_up) {
+        irq_here = true;
+        irq_add_shared_handler(DMA_IRQ_1, dma_irq, PICO_SHARED_IRQ_HANDLER_DEFAULT_ORDER_PRIORITY);
+        irq_set_enabled(DMA_IRQ_1, true);
+    }
+}
+
+/* before the flash is written, and after: core 1 waits in RAM meanwhile */
+void audio_core1_park(bool park) {
+    if (!core1_up) return;
+    if (park)
+        multicore_lockout_start_blocking();
+    else
+        multicore_lockout_end_blocking();
 }
 
 /* Bluetooth headphones (bt.c): while they play, the engine renders for
@@ -129,6 +183,7 @@ bool audio_bt_route(bool on, uint32_t rate) {
 
 bool hal_sound_start(uint32_t *rate) {
     if (engine_on) return true;
+    core1_start();
     if (bt_out) {
         *rate = bt_rate;
         engine_on = true;
@@ -173,9 +228,7 @@ bool hal_sound_start(uint32_t *rate) {
     }
     fill(0);
     fill(1);
-    irq_add_shared_handler(DMA_IRQ_1, dma_irq, PICO_SHARED_IRQ_HANDLER_DEFAULT_ORDER_PRIORITY);
-    irq_set_enabled(DMA_IRQ_1, true);
-    dma_channel_start((uint)chans[0]);
+    dma_channel_start((uint)chans[0]);   /* core 1 takes its interrupts */
     return true;
 }
 
@@ -201,12 +254,14 @@ void hal_sound_stop(void) {
         dma_channel_unclaim((uint)chans[i]);
         chans[i] = -1;
     }
-    irq_remove_handler(DMA_IRQ_1, dma_irq);
     dma_timer_unclaim((uint)pacer);
     pacer = -1;
     pwm_set_both_levels(slice, 0, 0);
     engine_on = false;
 }
 
-uint32_t hal_sound_lock(void) { return save_and_disable_interrupts(); }
-void hal_sound_unlock(uint32_t saved) { restore_interrupts(saved); }
+uint32_t hal_sound_lock(void) {
+    engine_lock_setup();
+    return spin_lock_blocking(engine_lock);
+}
+void hal_sound_unlock(uint32_t saved) { spin_unlock(engine_lock, saved); }

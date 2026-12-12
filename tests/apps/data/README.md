@@ -29,6 +29,18 @@ Made-up files for `tests/apps/images.fs`:
   blue and white, from left to right.
 - `words.txt`, and `words.deflate`: the same text compressed as raw
   DEFLATE data (Python's zlib with no header), to check `INFLATE`.
+- `damaged/bad-depth-0.png`, `damaged/bad-depth-133.png`,
+  `damaged/no-frame.jpg`: damaged copies
+  of made-up pictures that a fuzzer found crashing the decoders before
+  1.2.7 (a PNG bit depth of 0 or 133, a JPEG scan with no frame header
+  before it). `damaged/bad-depth-3.png` is a grey PNG with the bit depth 3, which
+  PNG does not allow, written byte by byte with Python's zlib; it made
+  the decoder read past the end of each row. All four must be refused.
+- `damaged/no-tables.jpg`: a damaged copy of a made-up JPEG whose scan
+  names a component the frame does not have, which left that component
+  without Huffman tables (found by `make fuzz` once the decoders' buffers
+  came from `malloc`). It must draw something, or be refused, without a
+  crash.
 
 Made-up files for `tests/apps/media.fs`:
 
@@ -43,3 +55,12 @@ Made-up files for `tests/apps/media.fs`:
   with ffmpeg (`ffmpeg -framerate 4 -i f%d.png -i tone.wav -c:v mjpeg
   -q:v 2 -pix_fmt yuvj420p -c:a pcm_s16le -ar 8000 -ac 1 -shortest
   colours.avi`).
+
+Made-up files for `tests/apps/tracker.fs`:
+
+- `ramp16.wav`: 1,000 frames of 16-bit mono at 44.1 kHz, a ramp from
+  -32768 to 32767. The tracker takes every other frame (it keeps samples
+  at 24 kHz or less), so it becomes 500 bytes rising from -128 to 127.
+- `ramp8.wav`: 300 frames of 8-bit stereo at 11,025 Hz: a ramp from 0 to
+  255 on the left, and 128 on the right. The tracker takes the left.
+  Both were written byte by byte with Python's struct module.

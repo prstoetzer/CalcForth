@@ -90,7 +90,7 @@ VARIABLE NAME-RANK             \ 2 for AMSAT_NAME, 1 for OBJECT_NAME or a TLE ti
   u1 u2 = IF 0 ELSE u1 u2 > IF 1 ELSE -1 THEN THEN ;
 
 : SORT-SATS ( -- )   \ by name (insertion sort: the table is short)
-  #SATS 1 ?DO
+  #SATS 1 MAX 1 ?DO   \ (none or one: nothing to sort)
     I SAT-REC TMP /SAT MOVE
     I BEGIN DUP 0> WHILE
       DUP 1- SAT-REC SAT>NAME COUNT TMP SAT>NAME COUNT CI-COMPARE 0> WHILE

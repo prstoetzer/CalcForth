@@ -118,6 +118,10 @@ int main(void) {
     banner(psram);
     if (!core_ok) forth_puts("core.fs failed to load\n");
     sys_seed_random((uint32_t)time_us_64() ^ ((uint32_t)hal_adc_read(4) << 16));
+    if (!hal_time_valid()) { /* no time kept across a REBOOT: the custom keyboard BIOS's clock, if it has one */
+        int64_t t;
+        if (kbd_rtc_get(&t)) hal_set_utc_us(t * 1000000);
+    }
     fault_init();
 #ifdef CALCFORTH_NET
     net_boot(); /* join the network saved by WIFI-SETUP, in the background */

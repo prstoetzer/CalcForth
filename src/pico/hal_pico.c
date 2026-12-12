@@ -38,6 +38,16 @@ bool hal_time_valid(void) { return time_set; }
 int hal_tz_default(int64_t utc) { return 0; }
 void hal_tz_changed(void) {}
 
+int usb_drive_on(void);
+void usb_drive_off(void);
+int usb_drive_state(void);
+int hal_usb_drive(bool on) {
+    if (on) return usb_drive_on();
+    usb_drive_off();
+    return 0;
+}
+int hal_usb_drive_state(void) { return usb_drive_state(); }
+
 void hal_set_utc_us(int64_t us) {
     utc_us_at_boot = us - (int64_t)time_us_64();
     time_set = true;
@@ -224,6 +234,16 @@ void hal_serial_flush(void) {
     if (stdio_usb_connected()) stdio_flush();
 }
 
+void serial_service(void);
+void hal_serial_raw(const uint8_t *p, int n) {
+    for (int i = 0; i < n; i++) {
+        out_byte(p[i]);
+        if ((i & 255) == 255) serial_service();   /* keep reading while a long block goes out */
+    }
+}
+void hal_port_mode(bool on) { (void)on; }
+void hal_port_wait(void) { tight_loop_contents(); }
+
 /* A terminal opening the Pico's USB serial port gets a greeting, so it
  * does not sit there blank until a key is pressed. */
 static bool usb_was_connected;
@@ -303,6 +323,17 @@ const char *hal_platform_name(void) {
     return "PicoCalc (RP2350)";
 #else
     return "PicoCalc (RP2040)";
+#endif
+}
+
+/* the name of this build's file in a release, for the updater */
+const char *hal_firmware_name(void) {
+#if PICO_RP2350 && CALCFORTH_NET
+    return "calcforth-pico2w.uf2";
+#elif PICO_RP2350
+    return "calcforth-pico2.uf2";
+#else
+    return "calcforth-pico.uf2";
 #endif
 }
 

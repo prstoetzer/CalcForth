@@ -147,6 +147,7 @@ chose in `apps/sattrack/sattrack.cfg`, which it writes whenever they change.
 | \* | mark or unmark the satellite as a favourite |
 | A | favourites only, or every satellite (when there are favourites) |
 | D | the satellite's next frequency, on the tracking screen |
+| R | start or stop tuning the radio (see Tuning a radio) |
 | Enter | tracking: the passes. Passes: one in detail. Next passes: choose |
 | Up, Down, PgUp, PgDn | move in a list |
 | - and + | 10 minutes back or ahead |
@@ -198,6 +199,60 @@ suit; SatTrack reads it every time it starts. If a line is wrong, SatTrack
 says so at the bottom of the screen when it starts, and keeps the lines
 before it.
 
+## Tuning a radio
+
+SatTrack can keep a radio on the satellite through a pass (on a Pico 2 or
+Pico 2 W: a Pico has no room for it beside SatTrack): **R** on the
+tracking screen starts tuning it, once a second, to the RX and TX
+frequencies shown, Doppler and all, and **R** again stops (the radio is left
+where it was). The file `rig.cfg` beside SatTrack says which radio it is
+and how it is connected. It is a line or two of Forth, read each time R
+starts tuning: the kind of radio, then the way to it.
+
+```forth
+\ an IC-9700 in satellite mode on a CI-V lead: 19200 baud, one wire on GP28
+ICOM-SAT  $A2 TO CIV-ADDR  TRUE TO UP-ON-MAIN
+19200 28 28 SERIAL-RIG
+```
+
+| Kind | Radios | What it tunes |
+|---|---|---|
+| `ICOM-SAT` | Icom's satellite radios: IC-9700, IC-910H, IC-820H, IC-821H | RX on the main band and TX on the sub band; `TRUE TO UP-ON-MAIN` the other way round, as the IC-9700 has it in satellite mode |
+| `ICOM` | any other Icom (one VFO) | RX only |
+| `FT847` | Yaesu FT-847 | its satellite RX and TX |
+| `FT817` | Yaesu FT-817, FT-818, FT-857 and FT-897 | RX only |
+| `YAESU` | Yaesu's newer radios with text commands (FT-991, FT-710, FTDX10 and others) | RX on VFO A, TX on VFO B |
+| `KENWOOD` | Kenwood (TS-2000, TS-590 and others) | RX on VFO A, TX on VFO B |
+
+An Icom answers to its CI-V address, `$94` unless `$A2 TO CIV-ADDR` (the
+IC-9700's) or another sets it: the radio's menu shows its own. Set the radio
+to the baud rate the line gives, and, for the two-VFO kinds, to split or
+satellite mode yourself.
+
+The ways to the radio:
+
+- `baud tx rx SERIAL-RIG`: a serial port on two of the PicoCalc's free pins,
+  or on one for Icom's one-wire CI-V (tx and rx the same pin). The pins take
+  3.3 V only, so the radio's port needs an interface that suits it: a CI-V
+  interface for an Icom, a TTL one for the FT-817's CAT socket, an RS-232
+  converter for a radio with a 9-pin port.
+- `BLE-RIG address`: a Bluetooth LE serial adapter (Pico 2 W), one with the
+  Nordic UART service or an HM-10 module, such as a BLE CI-V adapter (the
+  OrbitLinkS3 firmware on an M5StickS3 is one):
+
+```forth
+ICOM-SAT  $A2 TO CIV-ADDR  TRUE TO UP-ON-MAIN
+BLE-RIG 12:34:56:78:9A:BC
+```
+
+  `BT-ON 5000 BT-SCAN . .BT-FOUND` lists the devices near by with their
+  addresses; SatTrack starts Bluetooth itself if it is off.
+
+A satellite with no frequency line in `freqs.fs` leaves the radio alone, and
+one with no uplink is tuned for RX only. If the radio stops answering,
+SatTrack says so and stops tuning. The same commands are in the apps
+library's `rig.fs`, for programs of your own.
+
 ## Orbital data
 
 SatTrack reads `apps/sattrack/amsat-gp.json`: AMSAT's GP data, the "daily
@@ -220,12 +275,13 @@ CelesTrak. With neither, SatTrack says where to get the data.
 
 ## Memory
 
-SatTrack and the libraries it uses take about 82 KB of the dictionary,
+SatTrack and the libraries it uses take about 87 KB of the dictionary,
 and the orbital data and the coastline about 20 KB of the heap.
 
 - **Pico 2 and Pico 2 W**: everything loads, with plenty to spare.
-- **Pico**: SatTrack fits, leaving about 17 KB, but the deep-space part of
-  SGP4 (`apps/lib/sdp4.fs`, 21 KB) does not. SatTrack then works out
+- **Pico**: SatTrack fits beside the menu, with about 2 KB to spare, but
+  the deep-space part of SGP4 (`apps/lib/sdp4.fs`, 21 KB) does not, nor
+  does tuning a radio (`apps/lib/rig.fs` and its part of SatTrack, 4 KB). SatTrack then works out
   satellites with orbits of 225 minutes or more (in AMSAT's data, only
   QO-100) with the near-Earth model, which for QO-100 is within a few
   hundredths of a degree; the tracking screen says "Approximate".

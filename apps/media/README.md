@@ -1,6 +1,7 @@
 # Media
 
-Music, a piano, pictures, painting, videos and books, from the SD card.
+Music, a piano, a tracker for writing MOD songs, pictures, painting, videos
+and books, from the SD card.
 Open them from the Media tile of the [menu](../README.md), or on their own:
 
 ```forth
@@ -12,7 +13,8 @@ MEDIA
 
 Each program is loaded when it is chosen and forgotten when it ends, and
 each can be loaded by itself too (`INCLUDE apps/media/music.fs` then
-`MUSIC`; `PIANO`, `PICTURES`, `PAINT`, `VIDEOS` and `BOOKS` likewise).
+`MUSIC`; `PIANO`, `TRACKER`, `PICTURES`, `PAINT`, `VIDEOS` and `BOOKS`
+likewise).
 
 They look for their files in folders at the top of the card, `/music`,
 `/pictures`, `/videos` and `/books`, and start at the top of the card if
@@ -90,6 +92,44 @@ key stops repeating.
 | F4, F5, F6 | a metronome; slower; faster |
 | F1 | the keys |
 | Esc | leave |
+
+## Tracker
+
+A tracker for writing songs as ProTracker MOD files, which the Music player
+and other trackers play: four channels of notes in patterns of 64 rows,
+played in the order of the song's list, with up to 31 samples. A new song
+starts with nine sounds made by the tracker (square, pulse, saw, triangle,
+sine, noise, kick, snare and hi-hat); others can come from WAV files.
+Songs are saved in `/music`, and four-channel MODs open to be changed.
+
+On the pattern, each channel has a note, a sample and an effect. The
+bottom two rows of letters are a piano keyboard, as in the Piano: Z S X D C
+V G B H N J M are C up to B, and Q 2 W 3 E R 5 T 6 Y 7 U I the octave
+above, written with the sample chosen. On the sample and effect columns,
+0-9 and A-F type hex digits.
+
+| Key | What it does |
+|---|---|
+| arrows, Tab | move; the next channel |
+| Home, End | the first and last row |
+| Del or Backspace | clear what the cursor is on |
+| - and = | the octave, 1 to 3 |
+| [ and ] | the sample to write with |
+| < and > | how many rows to step after a note (0 to 8) |
+| PgUp, PgDn | the pattern before and after in the song |
+| Space | play the pattern, or stop |
+| Enter | play the song from here, or stop |
+| F2 | the samples: Enter makes one of the nine sounds, W takes a WAV file, V volume, T fine tune, N name, L loop, U use it to write with |
+| F3 | the song's list of patterns: Enter edits one, + and - change it, Ins adds a place, Del drops one |
+| F4 | files: S save, O open, N new song, T title |
+| F1 | the keys and the effects |
+| Esc | leave (it asks first if the song has changed) |
+
+The effects are ProTracker's: 0 arpeggio, 1 and 2 slides, 3 slide to the
+note, 4 vibrato, A volume slide, B jump, C volume, D next pattern, E the
+special ones, F speed or tempo. A WAV file (8 or 16 bits) becomes an 8-bit
+sample from its first channel, its rate halved as often as needed to be no
+faster than 24 kHz, and up to 64 KB of it.
 
 ## Pictures
 
@@ -191,13 +231,17 @@ descriptions of their pictures (not the pictures themselves). Letters the
 PicoCalc's fonts do not have are shown as the nearest they do.
 
 A Pico or a Pico 2 W can hold the pages of a book of about 1.5 MB of text,
-a Pico 2 twice that; beyond it, the book stops early and says so.
+a Pico 2 twice that; beyond it, the book stops early and says so. A book's
+list of parts and its table of contents are read from the book a piece at a
+time, so one of hundreds of chapters opens as a short one does; the lists
+take about 90 bytes of the heap for each part.
 
 ## Memory
 
 The media menu loads the libraries the programs share, and with the main
-menu takes 22 KB of the dictionary. Then the book reader takes 50 KB more,
-the piano and the music player 20 KB, painting 15 KB, and pictures and
-videos 4 KB, so all of them fit on a Pico, which has 95 KB free. The music
+menu takes 22 KB of the dictionary. Then the book reader takes 56 KB more,
+the tracker 37 KB, the piano and the music player 20 KB, painting 15 KB,
+and pictures and videos 4 KB, so all of them fit on a Pico, which has 92 KB
+free. The music
 player keeps a MOD or MIDI file in the heap (or else the dictionary), and
 choosing a file keeps up to 300 names of a folder in 14 KB of the heap.

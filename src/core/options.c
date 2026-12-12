@@ -4,6 +4,7 @@
  *
  *   OPTION CPU-SPEED 200      the processor clock, from the next start
  *   OPTION FONT 2             ... and so on; OPTION LIST shows them all,
+ *   OPTION KEYBOARD de        a Bluetooth keyboard's layout (kbdlayout.c)
  *   OPTION RESET              puts them all back to the standard values
  *
  * Programs use OPTION@ OPTION! OPTION$@ OPTION$! and SAVE-OPTIONS.
@@ -20,8 +21,9 @@
 #include "clock.h"
 #include "gfx.h"
 #include "options.h"
+#include "kbdlayout.h"
 
-enum { K_NUM, K_MHZ, K_FLAG, K_COLOUR, K_LEVEL };
+enum { K_NUM, K_MHZ, K_FLAG, K_COLOUR, K_LEVEL, K_LAYOUT };
 
 typedef struct {
     const char *name, *alias; /* alias: MMBasic's name */
@@ -44,6 +46,7 @@ static const opt_def_t defs[OPT_COUNT] = {
     [OPT_BAUD] = {"BAUD", "BAUDRATE", K_NUM, 300, 921600, ""},
     [OPT_SERIAL] = {"SERIAL", NULL, K_FLAG, 0, 1, ""},
     [OPT_USB] = {"USB", NULL, K_FLAG, 0, 1, ""},
+    [OPT_KEYBOARD] = {"KEYBOARD", "KEYBOARDLAYOUT", K_LAYOUT, 0, 9, ""},
 };
 #define OPT_TZ OPT_COUNT /* the one text option */
 
@@ -115,6 +118,7 @@ static int32_t standard(int id) {
     case OPT_BAUD: return 115200;
     case OPT_SERIAL:
     case OPT_USB: return 1;
+    case OPT_KEYBOARD: return 0;
     }
     return 0;
 }
@@ -152,6 +156,7 @@ static void apply(int id, int32_t v) {
     case OPT_BAUD: hal_serial_baud((uint32_t)v); break;
     case OPT_SERIAL: serial_echo = v != 0; break;
     case OPT_USB: hal_usb_echo(v != 0); break;
+    case OPT_KEYBOARD: kbd_layout_set((int)v); break;
     }
 }
 
@@ -162,7 +167,7 @@ void options_boot(int stage) {
     load();
     static const uint8_t screen[] = {OPT_LCD_SPEED, OPT_FONT, OPT_INK, OPT_PAPER, OPT_STATUS_BAR};
     static const uint8_t devices[] = {OPT_BACKLIGHT, OPT_KBD_BACKLIGHT, OPT_SCREEN_OFF, OPT_VOLUME,
-                                      OPT_BAUD, OPT_SERIAL, OPT_USB};
+                                      OPT_BAUD, OPT_SERIAL, OPT_USB, OPT_KEYBOARD};
     if (stage == 0) {
         if (store.tz[0]) clock_set_rule(store.tz, strlen(store.tz));
     } else if (stage == 1) {
@@ -222,6 +227,7 @@ static void describe(int id, int32_t v, char *buf, size_t n) {
             snprintf(buf, n, "%d MHz", (int)(v / 1000));
         break;
     case K_FLAG: snprintf(buf, n, "%s", v ? "ON" : "OFF"); break;
+    case K_LAYOUT: snprintf(buf, n, "%s (%s)", kbd_layout_name((int)v), kbd_layout_title((int)v)); break;
     case K_COLOUR: {
         int k = snprintf(buf, n, "%d ", (int)v);
         for (const char *c = colour_names[v & 15]; *c && k + 1 < (int)n; c++) buf[k++] = (char)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
@@ -303,6 +309,10 @@ static int32_t parse_value(int id, const char *s, cell n) {
         if (word_is(s, n, "ON") || word_is(s, n, "YES") || word_is(s, n, "TRUE")) return 1;
         if (word_is(s, n, "OFF") || word_is(s, n, "NO") || word_is(s, n, "FALSE")) return 0;
     }
+    if (d->kind == K_LAYOUT) {
+        int i = kbd_layout_find(s, (int)n);
+        if (i >= 0) return i;
+    }
     if (d->kind == K_COLOUR) {
         for (int i = 0; i < 16; i++)
             if (word_is(s, n, colour_names[i])) return i;
@@ -334,6 +344,7 @@ static int32_t parse_value(int id, const char *s, cell n) {
         snprintf(range_msg, sizeof range_msg, "OPTION %s takes %s", d->name,
                  d->kind == K_FLAG     ? "ON or OFF"
                  : d->kind == K_COLOUR ? "a colour, 0 to 15 or a name such as WHITE"
+                 : d->kind == K_LAYOUT ? "a layout: us uk de fr es it se no dk dvorak"
                                        : "a number, or DEFAULT");
         forth_throw_msg(ERR_ARG_TYPE, range_msg);
     }

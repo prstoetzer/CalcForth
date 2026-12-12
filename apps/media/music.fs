@@ -187,7 +187,7 @@ CREATE NOTE-BUF 3 ALLOT
   #FOUND TO #TRACKS  #TRACKS 0 ?DO I I ORDER! LOOP
   SHUFFLE 0= IF TO ORDER# EXIT THEN
   DUP 0 ORDER!  0 SWAP ORDER!  0 TO ORDER#
-  #TRACKS 1 ?DO  I #TRACKS I - RND +  I ORDER@ OVER ORDER@ I ORDER! SWAP ORDER!  LOOP ;
+  #TRACKS 1 MAX 1 ?DO  I #TRACKS I - RND +  I ORDER@ OVER ORDER@ I ORDER! SWAP ORDER!  LOOP ;
 : TRACK ( -- i )  ORDER# ORDER@ ;
 
 \ ---------------------------------------------------------------- starting a file

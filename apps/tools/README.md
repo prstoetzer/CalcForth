@@ -12,9 +12,10 @@ TOOLS
 
 | Tool | Word | What it does |
 |---|---|---|
-| Calculator | `CALC` | a scientific RPN calculator with the stack in view: SI prefixes (`4k7`, `100n`), `sin`, `sqrt`, `par` and the rest, and any CalcForth word |
+| Forth tutor | `TUTOR` | Forth step by step: lessons in Forth-2012 and CalcForth's own words, with a prompt on each page and tasks it checks |
+| Calculator | `CALC` | a scientific RPN calculator with the stack in view: SI prefixes (`4k7`, `100n`), `sin`, `sqrt`, `par` and the rest, and any CalcForth word; Tab changes to formulas as on paper (`2*(3+4)^2`) |
 | Programmer's calc | `PROG` | RPN as on the HP-16C: whole numbers of 1 to 64 bits, signed or not, in hex, decimal, octal or binary, with the bits, the character and the IEEE float of X |
-| Graphs | `GRAPH` | plots y = f(x), written as the calculator takes it (`x sin x /`), and finds roots, maxima and minima, slopes and areas |
+| Graphs | `GRAPH` | plots y = f(x), written as on paper (`sin(x)/x`) or as the calculator takes it (`x sin x /`), and finds roots, maxima and minima, slopes and areas |
 | Equations | `SOLVE` | every root of a polynomial, complex ones too; the roots of any f(x) = 0 in a range; up to six linear equations, with the determinant |
 | Statistics | `STATS` | the mean, median, quartiles and standard deviations of a list; for pairs, a linear, quadratic, exponential, power or logarithmic fit with r and R squared; plots; CSV files |
 | Units | `UNITS` | a value in one unit, in all the others of its kind: 14 kinds, from lengths and temperatures to data and fuel economy |
@@ -29,6 +30,7 @@ TOOLS
 | Filters | `FILTER` | LC low-pass, high-pass and band-pass filters, Butterworth or Chebyshev, up to 9 parts: the parts' values and a plot of the loss |
 | 555 timer | `NE555` | an astable's resistors from any two of R1, R2, frequency and duty cycle (with or without a diode), and a monostable's pulse |
 | Smith chart | `SMITH` | a load on the chart, its SWR and reflection, and a match built a step at a time from parts and lengths of line |
+| Scope | `SCOPE` | a signal on GP28 as a wave, as a spectrum, or as Morse code read out |
 
 The radio tools (antennas, SWR, L networks, power, paths, propagation,
 locators and Morse code) are in the [Radio](../radio/README.md) menu.
@@ -37,6 +39,29 @@ Many tools are worksheets: Up and Down choose a row, typing a value and
 Enter puts it in, Left and Right change a choice, Del clears a value, and
 the rest is worked out at once. Values can have SI prefixes (`4k7` or
 `4.7k`, `100n`). `?` shows the keys.
+
+## Forth tutor
+
+The tutor teaches Forth from the first number on the stack to defining
+words, the standard's word sets, and then CalcForth's own: the screen,
+graphics, sound, files, the hardware and the network. Each lesson is a few
+pages; each page has a prompt at the bottom where you try what it shows,
+with the stacks in view, and many end with a task the tutor checks, such
+as a word to define that must give the right answers. At the prompt, a
+line of its own gives Enter for the next page, `<` for the one before, `?`
+for a hint, `=` for the page again and `#` for the list of lessons. Your
+place and the tasks done are kept in `apps/tools/tutor.sav`. The lessons
+are the text file `apps/tools/tutor.txt`, which says at its top how to
+write more.
+
+## Calculator
+
+The calculator works in RPN: numbers go on the stack and words such as
+`+`, `sin` and `par` act on them. **Tab** changes to algebraic entry, where
+a line is a formula as on paper, `2*(3+4)^2` or `sin(30)+1`, worked out
+when Enter is pressed; `ans` is the last answer, and a line that starts
+with an operator (`*2`) carries on from it. **Tab** again goes back to
+RPN. The mode shows in the title.
 
 ## Equations
 
@@ -82,6 +107,27 @@ octave beyond the cutoff; an even-order Chebyshev filter needs the load
 it shows. In a band-pass filter each part becomes a tuned pair. **P**
 plots the loss. Use the nearest standard values: the plot shows the
 design, not the parts.
+
+## Scope
+
+The scope reads the PicoCalc's free analogue pin, GP28, with the ADC
+filling a buffer by DMA, at up to 500,000 samples a second. The pin takes
+0 to 3.3 V, so a signal comes in through a capacitor, with the pin held at
+1.65 V by two equal resistors from 3.3 V and ground; a radio's audio out
+is fine at a moderate volume.
+
+- **W**, the wave: Left and Right change the rate, Up and Down the height,
+  and **T** turns the trigger on or off (on, each picture starts where the
+  signal rises through its middle); it shows the lowest and highest levels
+  and the frequency.
+- **S**, the spectrum: 256 points with a Hann window, the strongest
+  frequency marked.
+- **C**, the CW decoder: it listens for a tone (700 Hz, or the strongest
+  in the spectrum when C is pressed there; Up and Down move it), follows
+  the sender's speed, and writes what it hears, with the speed in words a
+  minute.
+
+Space holds the picture in each, and Esc leaves.
 
 ## Smith chart
 

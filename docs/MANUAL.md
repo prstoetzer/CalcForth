@@ -121,6 +121,34 @@ computer holds the Ctrl-C back with the rest.
 | `BAUD` | ( u -- ) | set the UART0 baud rate |
 | `USB-ON` `USB-OFF` | ( -- ) | mirror output to USB or stop |
 | `USB?` | ( -- flag ) | is a USB host connected? |
+| `CONSOLE-PORT` | ( -- fileid ior ) | the console's serial links (the USB-C port, the Pico's USB port and a telnet client) as a file id, byte for byte, for a file transfer or a program of the computer's to talk to: the console stops reading them until `CLOSE-FILE` |
+
+`CONSOLE-PORT` is how the Terminal's XMODEM, YMODEM, ZMODEM and Kermit
+transfers (apps/net/termxfer.fs), Settings' "Receive over USB serial", and
+the computer's `tools/picocalc.py` move files through the console's own
+cable.
+
+### From a computer
+
+`tools/picocalc.py`, in the repository, works on a PicoCalc from a
+computer through either USB port, with nothing but Python (and pyserial on
+Windows): the PicoCalc must be at its prompt.
+
+```sh
+python3 tools/picocalc.py repl                 # a terminal (Ctrl-] leaves)
+python3 tools/picocalc.py exec "3 4 + ."       # run Forth, print what it prints
+python3 tools/picocalc.py run game.fs          # send a file and INCLUDE it
+python3 tools/picocalc.py put a.fs b.fs :/forth/mine
+python3 tools/picocalc.py get /forth/log.txt
+python3 tools/picocalc.py push myapp :/forth/myapp   # a folder, and those in it
+python3 tools/picocalc.py ls /forth
+python3 tools/picocalc.py screenshot shot.png
+```
+
+The port is `--port`, `$PICOCALC_PORT`, or the first USB serial port found.
+With `--wifi ADDRESS --pin PIN` the file commands go over Wi-Fi to a Pico 2
+W running Share files instead. `tools/picocalc_mcp.py` offers the same to a
+coding assistant as an MCP server (its first lines say how to add it).
 
 ## 2. Console
 
@@ -515,9 +543,9 @@ BEGIN VIDEO-FRAME KEY? 0= AND WHILE REPEAT  VIDEO-CLOSE
 | `BATTERY` | ( -- percent ) | battery level, -1 if unknown |
 | `CHARGING?` | ( -- flag ) | is the battery charging? |
 | `BACKLIGHT` | ( 0-255 -- ) | screen brightness |
-| `BACKLIGHT@` | ( -- n ) | |
+| `BACKLIGHT@` | ( -- n ) | the screen brightness, as the keyboard controller has it; -1 without the controller |
 | `KBD-BACKLIGHT` | ( 0-255 -- ) | keyboard light |
-| `KBD-BACKLIGHT@` | ( -- n ) | |
+| `KBD-BACKLIGHT@` | ( -- n ) | the keyboard light, as the controller has it; -1 without the controller |
 | `POWER-OFF` | ( -- ) | switch the PicoCalc off (needs keyboard BIOS 1.4 or later) |
 | `BIOS-VERSION` | ( -- n ) | keyboard controller firmware ("BIOS") version: 16 for 1.6, 17 for 1.7; 0 for versions before 1.6, which do not report it; -1 without the controller |
 | `KEYBOARD?` `SD?` | ( -- flag ) | is the keyboard controller / an SD card present? |
@@ -570,6 +598,7 @@ OPTION RESET           \ all of them back
 | `BAUD` | 300-921600 | 115200 | the USB-C serial port's speed (MMBasic's `BAUDRATE` works too) |
 | `SERIAL` | ON or OFF | ON | copy the console to the USB-C serial port |
 | `USB` | ON or OFF | ON | copy the console to the Pico's own USB port |
+| `KEYBOARD` | `us` `uk` `de` `fr` `es` `it` `se` `no` `dk` `dvorak` | us | the layout of a Bluetooth keyboard (section 14): US, UK, German, French, Spanish, Italian, Swedish and Finnish, Norwegian, Danish, or US Dvorak |
 | `TZ` | a zone name or POSIX rule | none (UTC) | the time zone at start-up, as `TZ` takes it (section 9); `REBOOT` keeps the zone in use instead |
 
 Each takes `DEFAULT` (or `STANDARD`) for its standard value; flags also take
@@ -645,6 +674,31 @@ Shell words parse their arguments from the input line:
 | `DF` | free and total space on the card |
 | `FILE-EXISTS?` ( c-addr u -- flag ) | does a file exist? |
 | `MOUNT` ( -- flag ), `UNMOUNT` ( -- ) | mount or release the card |
+| `MAKE-DIR` ( c-addr u -- ior ) | make a folder, and any folders above it that are not there; 0 if it is there already |
+| `DELETE-DIR` ( c-addr u -- ior ) | remove an empty folder |
+
+Two words serve every kind of file id, and matter for streams (serial
+ports, network connections, Bluetooth links, SSH, `CONSOLE-PORT`):
+`READ-TIMEOUT` ( ms fileid -- ) sets how long `READ-FILE` waits for
+anything to come (a file on the card never waits), and `READ-AVAILABLE`
+( fileid -- n ) gives how many bytes can be read now without waiting, or -1
+once a stream has ended and all of it has been read.
+
+**The card as a USB drive.** `USB-DRIVE` lends the SD card to a computer on
+the Pico's own USB port: the PicoCalc connects again as a USB drive as
+well as the serial port, the card shows on the computer like a USB stick,
+and CalcForth leaves it alone meanwhile (file words answer as if there
+were no card). Ejecting the drive on the computer ends it, or a key on the
+PicoCalc (it asks first if the computer may still be writing); the card is
+then CalcForth's again. Settings' "Files and updates" page does the same
+from a menu. A program can use the words themselves:
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `USB-DRIVE` | ( -- ) | lend the card until the computer ejects it or a key is pressed |
+| `USB-DRIVE-ON` | ( -- ior ) | lend it: -21 if no computer is on the Pico's USB port, -300 if there is no card |
+| `USB-DRIVE-OFF` | ( -- ) | take it back |
+| `USB-DRIVE?` | ( -- n ) | 0 not lent; 1 offered to the computer; 2 the computer is using it; 3 the computer ejected it |
 
 **Compressed data**: `INFLATE` ( fileid1 fileid2 -- ior ) decompresses raw
 DEFLATE data (RFC 1951, as in ZIP files, EPUB books and PNG pictures) read
@@ -788,7 +842,10 @@ offsets in hours west of UTC, and `Mm.w.d` meaning day d (0 = Sunday) of week
 w (5 = last) of month m, at 02:00 unless `/time` says otherwise.
 
 The PicoCalc has no battery-backed clock: the time and zone are kept across
-`REBOOT` but must be set again after power-up. The Pico 2 W firmware sets the
+`REBOOT` but must be set again after power-up. The exception is a keyboard
+controller running JackCarterSmith's custom BIOS, which keeps the STM32's own
+clock: CalcForth reads it at start-up when its type register says so, and
+`BIOS-CLOCK!` sets it (section 5). The Pico 2 W firmware sets the
 clock from the internet each time Wi-Fi connects (NTP, section 12), so only
 the time zone needs keeping: `OPTION TZ America/New_York` keeps it in flash
 for every start (section 5), as a line such as `S" America/New_York" TZ` in
@@ -822,6 +879,44 @@ for every start (section 5), as a line such as `S" America/New_York" TZ` in
 | `S>NUMBER?` | ( c-addr u -- d flag ) | convert a string with the interpreter's rules |
 | `COMPILE-ONLY` | ( -- ) | mark the last word compile-only |
 | `+TO` name | ( n -- ) | add to a `VALUE` |
+| `VERSION$` | ( -- c-addr u ) | the firmware's version, as `1.3.0` |
+| `FIRMWARE$` | ( -- c-addr u ) | which firmware this is: `calcforth-pico.uf2`, `calcforth-pico2.uf2` or `calcforth-pico2w.uf2` (`calcforth-host` on a computer) |
+| `>BASE64` | ( c-addr u buf -- buf u2 ) | bytes as base64 (RFC 4648) into buf, which needs 4 characters for each 3 bytes or part of 3 |
+| `BASE64>` | ( c-addr u buf -- buf u2 ) | base64 text back to bytes (3 for each 4 characters at most); spaces and line ends are passed over; u2 is -1 if it is not base64 |
+| `CRC16` | ( u1 c-addr u -- u2 ) | CRC-16/XMODEM (polynomial $1021) of the bytes, carried on from u1: start with 0 |
+| `CRC32` | ( u1 c-addr u -- u2 ) | CRC-32 as ZIP and PNG have it, carried on from u1: start with 0 |
+| `SHA256-INIT` | ( -- ) | start a SHA-256 |
+| `SHA256-ADD` | ( c-addr u -- ) | add bytes to it |
+| `SHA256-END` | ( -- c-addr 32 ) | the hash of all the bytes added since `SHA256-INIT`, 32 bytes |
+
+### Background jobs
+
+A job is a word run again and again (or once), at the moments CalcForth
+waits: while `KEY`, `EKEY` and the prompt wait for a key, during `MS`, and
+wherever a program calls `PAUSE`. It suits a clock on the screen, a check
+of the network now and then, or a reminder. A job runs to its end each
+time, on the stacks of whatever was waiting, so it must be quick and leave
+the stacks as it found them. One that fails is stopped, with a note of its
+error; one that leaves the stacks deeper or shallower is stopped too, and
+the stacks are put back. A job runs interpreting, even while a definition
+is being typed, and `BASE` is put back after it. Brk while a job runs stops
+the job and, as always, what was waiting.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `EVERY` | ( xt ms -- id ) | run xt every ms milliseconds (0: whenever possible, at most every 10 ms); the job's number, or -1 if all 16 places are taken |
+| `AFTER` | ( xt ms -- id ) | run xt once, after ms |
+| `STOP-JOB` | ( id -- ) | stop a job |
+| `STOP-JOBS` | ( -- ) | stop them all |
+| `JOBS` | ( -- ) | list them |
+| `JOB?` | ( id -- ms xt \| 0 ) | a job's word and its period (below 0 for one that runs once), or 0 if there is none |
+| `PAUSE` | ( -- ) | run the jobs that are due (a loop of a program's own calls it to let them run) |
+| `IDLE-XT!` | ( xt \| 0 -- ) | a word of your own for the waits to run every 10 ms as well, after the jobs (0: none) |
+
+```forth
+: CLOCK-CORNER  41 0 AT-XY .TIME ;      \ the time in the top right corner
+' CLOCK-CORNER 1000 EVERY DROP
+```
 
 ### Other extra words
 
@@ -942,6 +1037,10 @@ the keyboard keeps working, and Brk or Ctrl-C ends the wait with ior -28.
 | `HTTP-GET` | ( c-addr u -- fileid ior ) | fetch a URL; the file id reads the body |
 | `HTTP-POST` | ( c-addr1 u1 c-addr2 u2 c-addr3 u3 -- fileid ior ) | send body 1, of content type 2, to URL 3 |
 | `HTTP-STATUS` | ( -- n ) | the status code of the last request (200, 404, ...) |
+| `HTTP-REQUEST` | ( body u type u url u method u -- fileid ior ) | any method (`PUT`, `DELETE`, `PATCH`, ...), with a body of a content type (0 0 for none) |
+| `HTTP-HEADER` | ( c-addr u -- ) | a header line for the next request, such as `S" Authorization: Bearer abc"`; several may be given; they go with that request only, and not to another host if it is redirected |
+| `HTTP-LENGTH` | ( -- n ) | the length of the last response's body, or -1 if it did not say (chunked) |
+| `HTTP-TYPE` | ( -- c-addr u ) | the last response's content type, in lower case and without its parameters (`image/png`) |
 | `CURL` url | ( -- ) | show a page or text file on the screen |
 | `WGET` url [file] | ( -- ) | save a URL to the SD card (the name defaults to the last part of the URL) |
 | `INCLUDE` url | ( -- ) | load Forth source from the web; `INCLUDED` and `REQUIRE` accept URLs too |
@@ -971,7 +1070,13 @@ checking.
 | Word | Stack | Meaning |
 |---|---|---|
 | `TLS-CA` file | ( -- ) | trust the certificates in a PEM file |
+| `TLS-CA-FILE` | ( c-addr u -- ior ) | the same, for programs |
+| `TLS-CA?` | ( -- flag ) | are certificates being checked? |
 | `TLS-CA-OFF` | ( -- ) | stop checking certificates |
+
+The apps library has a file of the roots most sites chain to,
+`apps/lib/roots.pem` (Let's Encrypt's, DigiCert's, Sectigo's and
+USERTrust's), which the app updater loads.
 
 ### Time from the network
 
@@ -1019,6 +1124,8 @@ SSH connection is a file id like a TCP connection: once a shell is open,
 | `SSH-LOGIN` | ( c-addr1 u1 c-addr2 u2 fileid -- ior ) | log in as user 2 with password 1: by password, or, if the server wants it, by keyboard-interactive with the password as each answer; -341 if refused (try again on the same connection) |
 | `SSH-SHELL` | ( cols rows c-addr u fileid -- ior ) | open a session with a pseudo-terminal of that size and type (`S" xterm"`), and a shell in it |
 | `SSH-RESIZE` | ( cols rows fileid -- ) | tell the shell the window's new size |
+| `SSH-EXEC` | ( c-addr u fileid -- ior ) | instead of a shell, run a command: the file id then reads its output |
+| `SSH-SUBSYSTEM` | ( c-addr u fileid -- ior ) | instead of a shell, start a subsystem, such as `S" sftp"` (the apps library's sftp.fs speaks SFTP over it) |
 
 What it speaks:
 
@@ -1049,6 +1156,23 @@ S\" uptime\r" SH WRITE-FILE THROW
 2000 MS  SH SOCKET-AVAILABLE 0 MAX 512 MIN IN SWAP SH READ-FILE THROW IN SWAP TYPE
 SH CLOSE-FILE THROW
 ```
+
+**An SFTP server.** CalcForth can also be the server, for SFTP alone: a
+computer's `sftp` or `scp`, or a file manager such as WinSCP or Cyberduck,
+then reaches the SD card over Wi-Fi. It logs in anyone who gives the
+password set (any user name), offers no shell, and serves the files under
+one folder. Its host key (ecdsa-sha2-nistp256) is made the first time and
+kept in a file, so a computer can trust it. The Share files program
+(apps/net/share.fs) runs it beside its web page.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `SFTPD-KEY` | ( c-addr u -- ior ) | the host key from a file, made and kept there the first time |
+| `SFTPD-FINGERPRINT` | ( -- c-addr u ) | its fingerprint, as `ssh` shows it (`SHA256:...`) |
+| `SFTPD-PASSWORD` | ( c-addr u -- ) | the password clients must give |
+| `SFTPD-ROOT` | ( c-addr u -- ) | the folder clients see as `/` |
+| `SFTPD-SESSION` | ( fileid -- ior ) | serve one client on a connection that `TCP-ACCEPT` gave, until it goes |
+| `SFTPD-COUNTS` | ( -- read written ) | the files read and written since start-up |
 
 A connection needs about 28 KB of RAM while it is open. The errors:
 
@@ -1154,7 +1278,7 @@ The Terminal app (apps/net) uses these ports as well as the network.
 | Word | Stack | Meaning |
 |---|---|---|
 | `I2C-OPEN` | ( khz sda scl -- ) | an I2C bus as controller, 1 to 1000 kHz (one bus at a time; opening another closes the first) |
-| `I2C-CLOSE` | ( -- ) | |
+| `I2C-CLOSE` | ( -- ) | let the bus go: its two pins return to plain inputs, free for other uses |
 | `I2C-WRITE` | ( c-addr u addr -- ior ) | send bytes to a device |
 | `I2C-READ` | ( c-addr u addr -- ior ) | read bytes from it |
 | `I2C-EXCHANGE` | ( c-addr1 u1 c-addr2 u2 addr -- ior ) | send, then read after a repeated start (a register's contents, typically) |
@@ -1174,7 +1298,7 @@ turned on; above 100 kHz, or with long wires, add 4.7 kOhm resistors to
 | Word | Stack | Meaning |
 |---|---|---|
 | `SPI-OPEN` | ( hz mode sck mosi miso -- ) | an SPI bus as controller, 1 Hz to 10 MHz, mode 0 to 3; mosi or miso may be -1 |
-| `SPI-CLOSE` | ( -- ) | |
+| `SPI-CLOSE` | ( -- ) | let the bus go: its pins return to plain inputs, free for other uses |
 | `SPI-XFER` | ( c-addr u -- ) | send the bytes, and keep what comes back in their place |
 | `SPI-WRITE` | ( c-addr u -- ) | send |
 | `SPI-READ` | ( c-addr u -- ) | read, sending $FF |
@@ -1191,7 +1315,7 @@ transfer.
 | `PWM-FREQ` | ( hz pin -- ) | a square wave, 1 Hz to half the processor clock; a pin just started is at half duty |
 | `PWM-DUTY` | ( u pin -- ) | the share of each period the pin is high, 0 to 65536 (starts at 1 kHz) |
 | `PWM-US` | ( us pin -- ) | the high time in microseconds, as servos want (starts at 50 Hz) |
-| `PWM-OFF` | ( pin -- ) | |
+| `PWM-OFF` | ( pin -- ) | stop the wave: the pin returns to a plain input, free for other uses |
 | `PWM@` | ( pin -- hz duty ) | what is set |
 
 Pins share frequencies in groups: GP2 and GP3; GP4, GP5, GP20 and GP21;
@@ -1313,12 +1437,29 @@ three (0 to 11).
 | `BOARD-ID` | ( -- c-addr u ) | the flash chip's unique ID, 16 hex digits |
 | `ENTROPY` | ( -- u ) | a random cell from the hardware (the RP2350's TRNG, the RP2040's ring oscillator), for seeds and keys |
 | `WATCHDOG` | ( ms -- ) | restart the PicoCalc unless fed within ms (1 to 8000); 0 stops it |
-| `WATCHDOG-FEED` | ( -- ) | |
+| `WATCHDOG-FEED` | ( -- ) | start the watchdog's count again; feed it more often than the time `WATCHDOG` was given |
 | `WATCHDOG?` | ( -- flag ) | did the watchdog cause this start? |
 | `PSRAM-OFF` | ( -- ) | switch the PSRAM off and give GP2, GP3 and GP21 to other uses (until the next start) |
 | `LCD-COMMAND` | ( c-addr u cmd -- ) | send the screen's controller (ST7365P) a command with up to 64 bytes of parameters |
 | `KBD-REG@` | ( reg -- u ) | read a keyboard controller register: its two answer bytes, the register then the value |
 | `KBD-REG!` | ( n reg -- ) | write one |
+| `BIOS-TYPE` | ( -- n ) | which keyboard BIOS: 0 ClockworkPi's, $CA JackCarterSmith's custom one (its register $00), -1 no answer |
+| `BIOS-CLOCK` | ( -- flag ) | set the clock from the custom BIOS's (as start-up does); false if there is none, or it holds no real date |
+| `BIOS-CLOCK!` | ( -- ior ) | set the custom BIOS's clock from this one, in UTC (after `NTP-SYNC`, say); -21 if there is no such clock or this one is not set |
+| `ADC-CAPTURE` | ( addr n channel rate -- ior ) | fill a buffer (n 16-bit samples, at an even address) from an ADC channel at a rate of 1 to 500,000 a second, by DMA; channel 2 is GP28, the free one (GP26 and GP27 are the speakers', 4 the temperature sensor); Brk stops it with -28 |
+
+The custom BIOS's clock is read from its registers $14 (the date: weekday,
+month, day, year in the century) and $15 (hours, minutes, seconds), as
+CalcForth reads that BIOS's source of 2025; its author has said the map may
+change at its version 1, so if the time comes out wrong, please report it
+(docs/REPORTING.md). CalcForth keeps that clock in UTC and takes nothing
+that is not a real date, so a wrong reading leaves the clock unset rather
+than wrong. On the computer, `CALCFORTH_BIOS_CLOCK` (seconds since 1970) stands
+in for it, and `CALCFORTH_ADC_FILE` (16-bit samples) for the ADC.
+
+The Scope tool (apps/tools/scope.fs) draws a signal on GP28 with
+`ADC-CAPTURE`, its spectrum, and decodes Morse from it. A signal needs a
+bias of 1.65 V and a capacitor to come in: the pin takes 0 to 3.3 V.
 
 The keyboard controller's registers include $05 the screen light, $0A the
 keyboard's, $0B the battery, $06 the debounce time and $07 how often it
@@ -1360,7 +1501,7 @@ without joining a network); the PicoCalc is then called `PicoCalc` unless
 | `BT?` | ( -- flag ) | is it on? |
 | `.BT` | ( -- ) | its state: name, address, links, devices, sound and console |
 | `BT-NAME` | ( c-addr u -- ) | the name other devices see, up to 31 characters |
-| `BT-NAME@` | ( -- c-addr u ) | |
+| `BT-NAME@` | ( -- c-addr u ) | the name other devices see |
 | `BT-ADDRESS` | ( -- c-addr u ) | the PicoCalc's own address |
 | `BT-SCAN` | ( ms -- n ) | look for devices nearby, Classic and LE, for ms milliseconds; n found |
 | `.BT-FOUND` | ( -- ) | list them: number, address, LE or BR (Classic), signal, name, and [HID], [audio] or [serial] when they say so |
@@ -1433,7 +1574,12 @@ DEV BT-LE-CLOSE
 
 A keyboard's keys go into the console as the PicoCalc's own do, with
 Shift, Ctrl and Alt, the arrows, the function keys and the rest of a PC
-keyboard (US layout), and repeat when held; Pause is Brk. One keyboard or
+keyboard, in the layout `OPTION KEYBOARD` chooses (US unless set: section
+5), and repeat when held; Pause is Brk. The right Alt key is AltGr where the
+layout has characters on it, and the dead keys of the European layouts join
+the next letter (´ then e is é). Characters are the console's Latin-1, but
+twelve of its codes are the PicoCalc's own keys (the arrows, Home, Del and
+the like), so ´ µ ¶ · Á Ð Ñ Ò Ô Õ Ö and × cannot be typed. One keyboard or
 gamepad at a time. The last one is remembered: after `BT-ON` a Classic one
 connects again when a key is pressed, and an LE one is connected to when it
 wakes and advertises.

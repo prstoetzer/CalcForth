@@ -236,7 +236,7 @@ static void register_prims(void) {
 }
 
 const cword_t *const word_tables[] = {core_words, compile_words, tools_words, string_words, float_words,
-                                       file_words, memory_words, facility_words, sys_words, editor_words, sound_words, image_words, video_words, option_words, hw_words, pio_words,
+                                       file_words, memory_words, facility_words, sys_words, editor_words, sound_words, image_words, video_words, option_words, hw_words, pio_words, link_words,
                                        NET_WORDS platform_words,
                                        NULL};
 

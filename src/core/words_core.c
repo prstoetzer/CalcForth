@@ -789,6 +789,9 @@ static void w_ms(void) {
             vm.break_flag = 0;
             forth_throw(ERR_INTERRUPT);
         }
+        cell e = forth_idle();
+        if (e) forth_throw(e);
+        if (hal_us() >= end) break;
         uint64_t left = end - hal_us();
         if (left > 2000) hal_delay_us(1000);
         else if (left > 0 && left <= 2000) hal_delay_us((uint32_t)left);
@@ -796,6 +799,151 @@ static void w_ms(void) {
 }
 
 static void w_ticks(void) { push((cell)(hal_us() / 1000)); }
+static void w_idle_xt_store(void) { vm.idle_xt = pop(); } /* ( xt|0 -- ) */
+
+/* ---------------------------------------------------------------- background jobs
+ * A job is a word run every so many milliseconds (or once), at the moments
+ * CalcForth waits: KEY and MS call forth_idle every 10 ms, and a program's
+ * own loop can call PAUSE. A job runs to its end each time, on the stacks of
+ * whatever was waiting; one that fails, or leaves the stacks deeper or
+ * shallower, is stopped with a note, and the stacks are put back. A job runs
+ * with STATE interpreting, and BASE is put back after it. Brk while a job
+ * runs stops the job and, as ever, what was waiting. */
+#define NJOBS 16
+static struct {
+    cell xt;
+    int32_t every; /* ms; below 0 for once */
+    uint32_t next; /* when it is due, in TICKS */
+} jobs[NJOBS];
+static bool in_jobs;
+
+static void job_note(int i, const char *why, cell code) {
+    char buf[64];
+    int n = code ? snprintf(buf, sizeof buf, "\nJob %d stopped: error %ld\n", i, (long)code)
+                 : snprintf(buf, sizeof buf, "\nJob %d stopped: %s\n", i, why);
+    forth_type(buf, n);
+}
+
+/* CATCH, from C: 0, or the error the word threw (the stacks then as they were) */
+static cell catch_xt(cell xt) {
+    catch_frame_t f;
+    f.sp = vm.sp;
+    f.rp = vm.rp;
+    f.fp = vm.fp;
+    f.lp = vm.lp;
+    f.isp = vm.isp;
+    f.state = vm.state;
+    f.prev = vm.catch_top;
+    vm.catch_top = &f;
+    if (setjmp(f.jb) == 0) {
+        forth_execute(xt);
+        vm.catch_top = f.prev;
+        return 0;
+    }
+    vm.catch_top = f.prev;
+    vm.sp = f.sp;
+    vm.rp = f.rp;
+    vm.fp = f.fp;
+    vm.lp = f.lp;
+    unwind_input(f.isp);
+    return vm.throw_code;
+}
+
+/* the jobs that are due, each once; a Brk is passed on once the job has stopped */
+static cell run_jobs(void) {
+    cell brk = 0;
+    if (in_jobs) return 0;
+    in_jobs = true;
+    for (int i = 0; i < NJOBS && !brk; i++) {
+        cell xt = jobs[i].xt;
+        uint32_t now = (uint32_t)(hal_us() / 1000);
+        if (!xt || (int32_t)(now - jobs[i].next) < 0) continue;
+        if (jobs[i].every < 0)
+            jobs[i].xt = 0;
+        else
+            jobs[i].next = now + (uint32_t)jobs[i].every;
+        cell *sp = vm.sp;
+        fcell *fp = vm.fp;
+        cell state = vm.state, base = vm.base; /* a job runs interpreting, and leaves BASE as it was */
+        vm.state = 0;
+        cell e = catch_xt(xt);
+        vm.state = state;
+        vm.base = base;
+        if (e) {
+            jobs[i].xt = 0;
+            job_note(i, NULL, e);
+            if (e == ERR_INTERRUPT) brk = e;
+        } else if (vm.sp != sp || vm.fp != fp) {
+            jobs[i].xt = 0;
+            vm.sp = sp;
+            vm.fp = fp;
+            job_note(i, "it changed the stack", 0);
+        }
+    }
+    in_jobs = false;
+    return brk;
+}
+
+static bool any_jobs(void) {
+    for (int i = 0; i < NJOBS; i++)
+        if (jobs[i].xt) return true;
+    return false;
+}
+bool forth_idle_wanted(void) { return vm.idle_xt || any_jobs(); }
+
+/* KEY and MS, while they wait: the jobs, and IDLE-XT's word, at most every
+ * 10 ms and never inside themselves (a job's own MS or KEY just waits) */
+cell forth_idle(void) {
+    static bool busy;
+    static uint64_t next;
+    if (busy || (!vm.idle_xt && !any_jobs())) return 0;
+    uint64_t now = hal_us();
+    if (now < next) return 0;
+    next = now + 10000;
+    busy = true;
+    cell e = run_jobs();
+    if (!e && vm.idle_xt) e = catch_xt(vm.idle_xt);
+    busy = false;
+    return e; /* the caller throws it, once its own state is tidy */
+}
+
+static void w_pause(void) { /* PAUSE ( -- ) */
+    cell e = run_jobs();
+    if (e) forth_throw(e);
+}
+
+static void job_add(bool once) { /* ( xt ms -- id ) */
+    cell ms = pop(), xt = pop();
+    if (!valid_xt(xt)) forth_throw(ERR_BAD_ADDR);
+    if (ms < 0) ms = 0;
+    if (once && ms < 1) ms = 1;
+    if (ms > 0x7FFFFFFF) ms = 0x7FFFFFFF;
+    for (int i = 0; i < NJOBS; i++)
+        if (!jobs[i].xt) {
+            jobs[i].every = once ? -(int32_t)ms : (int32_t)ms;
+            jobs[i].next = (uint32_t)(hal_us() / 1000) + (uint32_t)ms;
+            jobs[i].xt = xt;
+            push(i);
+            return;
+        }
+    push(-1);
+}
+static void w_every(void) { job_add(false); } /* EVERY ( xt ms -- id ) */
+static void w_after(void) { job_add(true); }  /* AFTER ( xt ms -- id ) */
+static void w_stop_job(void) {                /* STOP-JOB ( id -- ) */
+    cell i = pop();
+    if (i >= 0 && i < NJOBS) jobs[i].xt = 0;
+}
+static void w_stop_jobs(void) { memset(jobs, 0, sizeof jobs); } /* STOP-JOBS ( -- ) */
+static void w_job_q(void) { /* JOB? ( id -- ms xt | 0 ) a job, if there is one: ms below 0 for once */
+    cell i = pop();
+    if (i < 0 || i >= NJOBS || !jobs[i].xt) {
+        push(0);
+        return;
+    }
+    push(jobs[i].every);
+    push(jobs[i].xt);
+}
 static void w_utime(void) { dpush((dcell)hal_us()); }
 static void w_us(void) {
     cell us = pop();
@@ -909,6 +1057,13 @@ const cword_t core_words[] = {
     {"NOOP", w_noop, 0},
     {"D+!", w_dplus_store, 0},
     {"MS", w_ms, 0},
+    {"IDLE-XT!", w_idle_xt_store, 0},
+    {"PAUSE", w_pause, 0},
+    {"EVERY", w_every, 0},
+    {"AFTER", w_after, 0},
+    {"STOP-JOB", w_stop_job, 0},
+    {"STOP-JOBS", w_stop_jobs, 0},
+    {"JOB?", w_job_q, 0},
     {"TICKS", w_ticks, 0},
     {"UTIME", w_utime, 0},
     {"US", w_us, 0},

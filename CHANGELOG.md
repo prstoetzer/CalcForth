@@ -1,5 +1,115 @@
 # Changes
 
+## 1.3.0
+
+1.3.0 is about getting files and work on and off the PicoCalc, and keeping
+it current without a computer: the SD card as a USB drive, file transfers
+by XMODEM, YMODEM, ZMODEM and Kermit, a tool and an MCP server for the
+computer, the card shared over Wi-Fi by web and SFTP, and updates of the
+apps and the firmware from the PicoCalc itself. The sound engine moves to
+the second core, programs can run background jobs, and SatTrack tunes a
+radio. It also fixes the faults a review of 1.2.6 found, and adds the
+testing that the review asked for.
+
+Fixed:
+
+- A PNG whose header gives a bit depth PNG does not allow divided by zero
+  or read past the end of each row; a JPEG of width or height 0 divided by
+  zero. Both are refused now.
+- `PLACE` and `+PLACE` with a negative count wrote far past the buffer;
+  they copy nothing now.
+- Bluetooth checks that a pairing reached the flash, and `.BT` says if
+  pairings cannot be saved.
+- An HTTP request that outgrew its buffer would have run off it; it stops
+  at the first part that does not fit.
+- Loops that started at a count of 0 ran almost for ever in a few apps (the
+  Files app on an empty folder, Quakes, To-do, Stocks, Weather, Music,
+  Equations, Statistics and the GP data loader).
+- The Books app lost a cell of the stack for each chapter it indexed.
+- The book's EPUB title page linked to a file not in the book; the
+  changelog offered GP8 and GP9 for serial ports without saying that on the
+  PicoCalc they reach only the keyboard controller; seven of the manual's
+  table rows had no meaning text.
+
+New in the firmware (docs/MANUAL.md):
+
+- `USB-DRIVE`, `USB-DRIVE-ON`, `USB-DRIVE-OFF`, `USB-DRIVE?`: the SD card as
+  a USB drive on a computer at the Pico's own USB port, beside the serial
+  console, until the computer ejects it or a key is pressed.
+- `CONSOLE-PORT`: the console's serial links as a file id, for transfers
+  and programs on the computer. `READ-TIMEOUT` and `READ-AVAILABLE` for
+  every kind of stream; `MAKE-DIR` (with the folders above) and
+  `DELETE-DIR`.
+- The sound engine mixes on the second core, so music and effects no longer
+  cost the program on core 0 and a busy moment does not stall them; flash
+  writes park core 1 meanwhile.
+- Background jobs: `EVERY`, `AFTER`, `STOP-JOB`, `STOP-JOBS`, `JOBS`,
+  `JOB?`, `PAUSE` and `IDLE-XT!` run words while `KEY` and `MS` wait.
+- `ADC-CAPTURE` fills a buffer from an ADC channel by DMA, at up to 500,000
+  samples a second.
+- With JackCarterSmith's custom keyboard BIOS, the clock is read from its
+  battery-backed clock at start-up: `BIOS-TYPE`, `BIOS-CLOCK`,
+  `BIOS-CLOCK!`.
+- Bluetooth keyboards in ten layouts, with AltGr and dead keys:
+  `OPTION KEYBOARD` (`us uk de fr es it se no dk dvorak`).
+- The SSH client runs commands and subsystems (`SSH-EXEC`,
+  `SSH-SUBSYSTEM`, which the apps library's SFTP client uses), and an SFTP
+  server serves the card: `SFTPD-KEY`, `SFTPD-PASSWORD`, `SFTPD-ROOT`,
+  `SFTPD-SESSION` and the rest.
+- HTTP: `HTTP-REQUEST` for any method, `HTTP-HEADER` for headers of your
+  own, `HTTP-LENGTH` and `HTTP-TYPE` for the response's length and content
+  type. `TLS-CA-FILE` and `TLS-CA?` for programs.
+- `CRC16`, `CRC32`, `SHA256-INIT`, `SHA256-ADD`, `SHA256-END`, `>BASE64`,
+  `BASE64>`, `VERSION$` and `FIRMWARE$`.
+
+New and changed in the apps:
+
+- Settings has a Files and updates page: updates of the apps, libraries
+  and books from GitHub or a zip on the card (only what changed, checked
+  against SHA-256, files you changed kept), undoing them, fetching the
+  firmware for the UF2 loader, sharing the card, fetching a file, transfers
+  over the USB serial link, and the card as a USB drive.
+- The Terminal sends and receives files by ZMODEM, YMODEM, XMODEM, Kermit
+  or as text, over any of its connections, and starts by itself when the
+  other computer starts ZMODEM or Kermit.
+- New Internet programs: Share files (the card in a web browser and over
+  SFTP), SFTP, Send mail, MQTT and AI chat. The web browser shows pictures.
+- New in Tools: a Forth tutor, with lessons in Forth-2012 and CalcForth's
+  own words and tasks it checks; the Scope, with a wave, a spectrum and a
+  Morse decoder on GP28. The calculator takes formulas as on paper (Tab),
+  and so does the grapher.
+- New in Media: a tracker for writing MOD songs. New in Games: a CHIP-8 and
+  SUPER-CHIP interpreter.
+- SatTrack tunes a radio's Doppler shift (R): Icom CI-V, Yaesu and Kenwood
+  CAT, over a serial port or a Bluetooth LE adapter, set in `rig.cfg`
+  (Pico 2 and Pico 2 W).
+- Books opens EPUBs of any size: their parts and contents are read a piece
+  at a time.
+- New libraries: `xfer.fs`, `zmodem.fs`, `kermit.fs`, `sha.fs`,
+  `update.fs`, `sftp.fs`, `mqtt.fs`, `smtp.fs`, `llm.fs`, `infix.fs`,
+  `morse.fs` and `rig.fs`, and `roots.pem` with the certificates most sites
+  chain to.
+
+On the computer:
+
+- `tools/picocalc.py` sends and fetches files, lists and removes them,
+  runs Forth and takes screenshots, over the USB serial port or over Wi-Fi
+  to Share files; `tools/picocalc_mcp.py` offers the same to coding
+  assistants as an MCP server.
+
+Testing and releases:
+
+- A GitHub workflow runs the suites and builds the firmware on every push,
+  runs it in the emulator, and attaches the files to a published release.
+- `make check-asan` and `make fuzz` (sanitizers, and damaged pictures,
+  sounds and films), `make test-book` (every example in the book against
+  the output it shows), `make test-emu` (the emulator tests, now in the
+  repository), and `make release` (checks the versions agree and builds
+  every file a release carries, with a manifest for the updater).
+- New guides: docs/REPORTING.md (with an issue form),
+  docs/HARDWARE-CHECKLIST.md and docs/DEVELOPING.md. The README's status is
+  a table of what has run where.
+
 ## 1.2.6
 
 1.2.6 reaches the rest of the PicoCalc's hardware from Forth: serial ports
@@ -12,8 +122,9 @@ for the Books app.
 New in the firmware (docs/MANUAL.md, sections 13 and 14):
 
 - UARTs as file ids: `UART-OPEN` on GP0/GP1 (UART0, taken from the console
-  while open), GP4/GP5 or GP8/GP9 (UART1), or any free pins (made with
-  PIO), two-wire or one-wire, with `UART-BAUD`, `UART-FORMAT`,
+  while open), GP4/GP5 or GP8/GP9 (UART1; on the PicoCalc GP8 and GP9 are
+  wired only to the keyboard controller, so they reach nothing else), or
+  any free pins (made with PIO), two-wire or one-wire, with `UART-BAUD`, `UART-FORMAT`,
   `UART-TIMEOUT`, `UART-AVAILABLE`, `UART-KEY`, `UART-EMIT`, `UART-CLEAR`.
 - I2C as a controller (I2C0 on GP4/GP5, else driven by the processor):
   `I2C-OPEN`, `I2C-WRITE`, `I2C-READ`, `I2C-EXCHANGE`, `I2C-REG@`,

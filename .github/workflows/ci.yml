@@ -1,0 +1,102 @@
+# CalcForth's checks, on every push and pull request; and, when a release is
+# published on GitHub, the files it should carry, built and attached to it.
+name: CI
+
+on:
+  push:
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PICO_SDK_TAG: "2.3.1"
+
+jobs:
+  host:
+    name: Host builds and tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilers, and the transfer programs to test against
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib lrzsz gkermit ckermit
+      - name: Forth-2012 suite, apps checks, console and Terminal tests (32 and 64 bits)
+        run: make test
+      - name: The book's examples
+        run: make test-book
+      - name: The same with the address and undefined-behaviour sanitizers
+        run: make check-asan
+      - name: Fuzzing the decoders
+        run: make fuzz ROUNDS=30
+      - name: Keep any file that crashed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: build/fuzz/crashes
+          if-no-files-found: ignore
+
+  firmware:
+    name: Firmware (Pico, Pico 2, Pico 2 W)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake python3
+      - name: Pico SDK ${{ env.PICO_SDK_TAG }}
+        run: |
+          git clone --depth 1 --branch "$PICO_SDK_TAG" https://github.com/raspberrypi/pico-sdk.git "$HOME/pico-sdk"
+          git -C "$HOME/pico-sdk" submodule update --init --depth 1
+      - name: Build the UF2 files
+        run: PICO_SDK_PATH="$HOME/pico-sdk" ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: dist/*.uf2
+
+  emulator:
+    name: RP2040 firmware in the emulator
+    needs: firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: dist
+      - name: Hardware words, PIO and the self-test
+        run: tests/emu/run.sh dist/calcforth-pico.uf2
+
+  release:
+    name: Attach the release's files
+    if: github.event_name == 'release'
+    needs: [host, firmware]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain and the book's tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake python3-pip libpango-1.0-0 libpangoft2-1.0-0
+          pip install --break-system-packages markdown beautifulsoup4 weasyprint pypdf
+      - name: Pico SDK ${{ env.PICO_SDK_TAG }}
+        run: |
+          git clone --depth 1 --branch "$PICO_SDK_TAG" https://github.com/raspberrypi/pico-sdk.git "$HOME/pico-sdk"
+          git -C "$HOME/pico-sdk" submodule update --init --depth 1
+      - name: The version matches the tag
+        run: test "v$(python3 -I tools/release.py check)" = "${{ github.event.release.tag_name }}"
+      - name: Build every file
+        run: PICO_SDK_PATH="$HOME/pico-sdk" make release
+      - name: Attach them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber

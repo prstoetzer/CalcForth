@@ -47,6 +47,7 @@
 #include "ble/gatt-service/hids_host.h"
 #include "cf_gatt.h"
 #include "forth.h"
+#include "kbdlayout.h"
 #include "hal.h"
 #include "hw.h"
 #include "net.h"
@@ -124,14 +125,22 @@ static btstack_tlv_flash_bank_t tlv_bank;
 
 static uintptr_t bank_addr(int bank) { return pico_options_addr() - (uintptr_t)(2 - bank) * BANK; }
 
+static int flash_err;   /* the boot ROM's answer to the last write that failed, or 0 */
+
 static void flash_op(bool erase, uintptr_t addr, uint8_t *page) {
     cflash_flags_t f = {((erase ? CFLASH_OP_VALUE_ERASE : CFLASH_OP_VALUE_PROGRAM) << CFLASH_OP_LSB) |
                         (CFLASH_SECLEVEL_VALUE_SECURE << CFLASH_SECLEVEL_LSB) |
                         (CFLASH_ASPACE_VALUE_RUNTIME << CFLASH_ASPACE_LSB)};
-    /* nothing may run from flash meanwhile */
+    /* nothing may run from flash meanwhile: no interrupts, and the mixer's core parked */
+    extern void audio_core1_park(bool park);
+    audio_core1_park(true);
     uint32_t irq = save_and_disable_interrupts();
-    rom_flash_op(f, addr, erase ? BANK : FLASH_PAGE_SIZE, page);
+    int r = rom_flash_op(f, addr, erase ? BANK : FLASH_PAGE_SIZE, page);
     restore_interrupts(irq);
+    audio_core1_park(false);
+    /* a programmed page must read back as written: .BT says if pairings are not being saved */
+    if (!r && !erase && memcmp((const void *)addr, page, FLASH_PAGE_SIZE)) r = -1;
+    if (r) flash_err = r;
 }
 
 static uint32_t fb_size(void *c) {
@@ -923,7 +932,17 @@ static int s_close(void *h) {
     return 0;
 }
 
-static const stream_ops_t bt_ops = {s_read, s_write, s_flush, s_close};
+static int s_timeout(void *h, uint32_t ms) {
+    ((bst_t *)h)->timeout_ms = ms;
+    return 0;
+}
+static int s_available(void *h) {
+    bst_t *s = (bst_t *)h;
+    int n = (int)rx_count(s);
+    return n || s->state == SS_OPEN ? n : -1;
+}
+
+static const stream_ops_t bt_ops = {s_read, s_write, s_flush, s_close, s_timeout, s_available};
 
 static int stream_fid(bst_t *s, cell *fid) {
     int r = file_open_stream(&bt_ops, s, fid);
@@ -1555,7 +1574,8 @@ void bt_gatt_list(int conn, void (*line)(const char *)) {
 
 /* ---------------------------------------------------------------- keyboards and gamepads */
 /* One HID device at a time, Classic or LE.  A keyboard's keys go to the
- * console as the PicoCalc's own do (US layout, with repeat); a gamepad's
+ * console as the PicoCalc's own do (in the layout OPTION KEYBOARD chose, see
+ * kbdlayout.c, with repeat); a gamepad's
  * buttons, axes and hat are kept for BT-PAD and its kin.  Devices are
  * remembered (TLV tag CFHD), so after BT-ON a Classic one can connect
  * again by itself and an LE one is connected to when it advertises. */
@@ -1604,19 +1624,41 @@ static void hid_remember(const bd_addr_t a, bool le, uint8_t type) {
     tlv->store_tag(tlv_ctx, TAG_HID, (const uint8_t *)&d, sizeof d);
 }
 
-/* US layout: usage 0x04 on; 0 where there is no character */
-static const char unshifted[] = "abcdefghijklmnopqrstuvwxyz1234567890\r\033\b\t -=[]\\#;'`,./";
-static const char shifted[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\r\033\b\t _+{}|~:\"~<>?";
+static int hid_key(int usage);
 
-static int hid_key(int usage, int mods) {
-    bool shift = mods & 0x22, ctrl = mods & 0x11, alt = mods & 0x44;
+/* the keys a usage gives (with the layout, up to two: a dead key that did
+ * not join the next, then it), into k[]; how many */
+static int hid_keys(int usage, int mods, int k[2]) {
+    bool shift = mods & 0x22, ctrl = mods & 0x11, alt = mods & 0x04, altgr = mods & 0x40;
+    if (ctrl && altgr) altgr = false; /* Ctrl+AltGr: as Ctrl and Alt */
+    int out[2], n;
+    bool as_alt = false;
+    if (usage == 0x28 || usage == 0x29 || usage == 0x2A || usage == 0x2B) { /* Enter, Esc, Backspace, Tab */
+        static const uint8_t c[] = {K_ENTER, K_ESC, K_BS, K_TAB};
+        out[0] = c[usage - 0x28];
+        n = 1;
+        kbd_layout_reset();
+    } else
+        n = kbd_layout_key(usage, shift, altgr, caps, out, &as_alt);
+    if (n >= 0) {
+        if (as_alt) alt = true;
+        for (int i = 0; i < n; i++) {
+            int c = out[i];
+            if (ctrl && ((c >= 'a' && c <= 'z') || (c >= '@' && c <= '_'))) c &= 0x1F;
+            k[i] = c | (ctrl ? KMOD_CTRL : 0) | (alt ? KMOD_ALT : 0) | (shift ? KMOD_SHIFT : 0);
+        }
+        return n;
+    }
+    int c = hid_key(usage);
+    if (c < 0) return 0;
+    k[0] = c | (ctrl ? KMOD_CTRL : 0) | ((alt || altgr) ? KMOD_ALT : 0) | (shift ? KMOD_SHIFT : 0);
+    return 1;
+}
+
+/* the keys that are the same in every layout: F keys, arrows, the keypad */
+static int hid_key(int usage) {
     int k = -1;
-    if (usage >= 0x04 && usage <= 0x38) {
-        int i = usage - 0x04;
-        bool letter = usage <= 0x1D;
-        bool up = letter ? shift != caps : shift;
-        k = (unsigned char)(up ? shifted[i] : unshifted[i]);
-    } else if (usage >= 0x3A && usage <= 0x45) {
+    if (usage >= 0x3A && usage <= 0x45) {
         static const uint8_t f[] = {K_F1, K_F2, K_F3, K_F4, K_F5, K_F6, K_F7, K_F8, K_F9, K_F10, K_F11, K_F12};
         k = f[usage - 0x3A];
     } else if (usage >= 0x54 && usage <= 0x63) { /* keypad */
@@ -1639,8 +1681,7 @@ static int hid_key(int usage, int mods) {
         }
     }
     if (k == '\r') k = K_ENTER;
-    if (ctrl && ((k >= 'a' && k <= 'z') || (k >= '@' && k <= '_'))) k &= 0x1F;
-    return k | (ctrl ? KMOD_CTRL : 0) | (alt ? KMOD_ALT : 0) | (shift ? KMOD_SHIFT : 0);
+    return k;
 }
 
 static void keyboard(const uint8_t *keys, int n, int mods) {
@@ -1653,10 +1694,10 @@ static void keyboard(const uint8_t *keys, int n, int mods) {
             caps = !caps;
             continue;
         }
-        int k = hid_key(keys[i], mods);
-        if (k < 0) continue;
-        io_key_push(k);
-        newest = k;
+        int k[2], nk = hid_keys(keys[i], mods, k);
+        for (int j = 0; j < nk; j++) io_key_push(k[j]);
+        if (nk == 0) continue;
+        newest = k[nk - 1];
         rep_usage = keys[i];
     }
     memset(last_keys, 0, sizeof last_keys);
@@ -2104,7 +2145,13 @@ void bt_report(void (*line)(const char *)) {
     bt_address(a);
     snprintf(b, sizeof b, "Bluetooth: on, \"%s\", %s", name, a);
     line(b);
-    line(flash_ok ? "Pairings: kept in flash" : "Pairings: not kept (no room in flash)");
+    if (!flash_ok)
+        line("Pairings: not kept (no room in flash)");
+    else if (flash_err) {
+        snprintf(b, sizeof b, "Pairings: NOT saved, writing flash failed (%d)", flash_err);
+        line(b);
+    } else
+        line("Pairings: kept in flash");
     int links = 0;
     for (int i = 0; i < NSTREAMS; i++) links += ST[i].kind != ST_FREE && ST[i].state == SS_OPEN && !ST[i].console;
     int les = 0;

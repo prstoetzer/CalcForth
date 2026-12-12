@@ -105,7 +105,7 @@ FVALUES ZR ZI MAXD SCALE
 : SWAP-ROOTS ( i j -- )
   {: a b :}  a RE@ b RE@ a RE! b RE!  a IM@ b IM@ a IM! b IM! ;
 : SORT-ROOTS ( -- )
-  DEG 1 ?DO
+  DEG 1 MAX 1 ?DO
     I BEGIN DUP 0> WHILE
       DUP DUP 1- ROOT< 0= IF DROP 0 ELSE DUP DUP 1- SWAP-ROOTS 1- THEN
     REPEAT DROP

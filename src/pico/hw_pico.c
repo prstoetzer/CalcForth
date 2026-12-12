@@ -33,6 +33,8 @@
 #include "hardware/clocks.h"
 #include "hardware/watchdog.h"
 #include "hardware/sync.h"
+#include "hardware/adc.h"
+#include "hardware/dma.h"
 #include "forth.h"
 #include "hal.h"
 #include "hw.h"
@@ -55,6 +57,9 @@ bool psram_pins_free(void);
 int psram_off(void);
 void lcd_bus_cmd(uint8_t cmd, const uint8_t *data, int n);
 int sb_raw(uint8_t reg, bool has_val, uint8_t val, uint8_t out[2]);
+int kbd_bios_type(void);
+bool kbd_rtc_get(int64_t *utc);
+int kbd_rtc_set(int64_t utc);
 
 /* ---------------------------------------------------------------- pins */
 static const char *taken[30]; /* what a hardware word has a pin for now */
@@ -839,6 +844,57 @@ int hw_kbd_reg(int reg, int value) {
     if (sb_raw((uint8_t)reg, value >= 0, (uint8_t)(value < 0 ? 0 : value), out)) return -1;
     return out[0] << 8 | out[1];
 }
+
+/* ADC-CAPTURE: the ADC running free into its FIFO at the rate asked, DMA
+ * taking each sample into the buffer; Brk stops it. The ADC is left as
+ * ADC@ expects it: FIFO off, no divider. */
+int hw_adc_capture(uint16_t *buf, uint32_t n, int ch, uint32_t rate) {
+    adc_init();
+    if (ch < 4)
+        adc_gpio_init(26u + (uint)ch);
+    else
+        adc_set_temp_sensor_enabled(true);
+    adc_select_input((uint)ch);
+    adc_fifo_setup(true, true, 1, false, false);
+    adc_set_clkdiv(rate >= 500000 ? 0.0f : 48000000.0f / (float)rate - 1.0f); /* 96 clocks a sample at most */
+    int dma = dma_claim_unused_channel(false);
+    if (dma < 0) {
+        adc_fifo_setup(false, false, 0, false, false);
+        return ERR_UNSUPPORTED;
+    }
+    dma_channel_config c = dma_channel_get_default_config((uint)dma);
+    channel_config_set_transfer_data_size(&c, DMA_SIZE_16);
+    channel_config_set_read_increment(&c, false);
+    channel_config_set_write_increment(&c, true);
+    channel_config_set_dreq(&c, DREQ_ADC);
+    adc_fifo_drain();
+    dma_channel_configure((uint)dma, &c, buf, &adc_hw->fifo, n, true);
+    adc_run(true);
+    int r = 0;
+    uint32_t last = time_us_32();
+    while (dma_channel_is_busy((uint)dma)) {
+        if (time_us_32() - last > 10000) { /* keys and USB go on during a long capture */
+            hal_poll();
+            last = time_us_32();
+        }
+        if (vm.break_flag) { /* Brk: the ior says so, and nothing else stops */
+            vm.break_flag = 0;
+            r = ERR_INTERRUPT;
+            break;
+        }
+    }
+    adc_run(false);
+    dma_channel_abort((uint)dma);
+    dma_channel_unclaim((uint)dma);
+    adc_fifo_drain();
+    adc_fifo_setup(false, false, 0, false, false);
+    adc_set_clkdiv(0.0f);
+    return r;
+}
+
+int hw_bios_type(void) { return kbd_bios_type(); }
+bool hw_bios_clock(int64_t *utc) { return kbd_rtc_get(utc); }
+int hw_bios_clock_set(int64_t utc) { return kbd_rtc_set(utc); }
 
 void hw_idle(void) {}
 

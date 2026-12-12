@@ -2,16 +2,18 @@
 \ minima, slopes and areas.
 \ A CalcForth tool: TOOLS, or  INCLUDE apps/tools/graph.fs  then  GRAPH
 \
-\ The formula is written the way the calculator works, with x for x:
+\ The formula is written as on paper, with x for x (sin(x)/x, x^2 - 2,
+\ 1/(x^2 + 1)), or the way the RPN calculator works:
 \   x sin x /        sin(x)/x
 \   x sq 2 -         x^2 - 2
 \   1 x x * 1 + /    1/(x^2 + 1)
 
 REQUIRE apps/lib/rpn.fs
+REQUIRE apps/lib/infix.fs
 REQUIRE apps/lib/screen.fs
 DECIMAL
 
-CREATE EXPR 54 ALLOT   S" x sin x /" EXPR PLACE
+CREATE EXPR 54 ALLOT   S" sin(x)/x" EXPR PLACE
 0 VALUE PLOT-XT   0 VALUE PLOT-DONE   0 VALUE AUTO-Y   0 VALUE CUR-PX   0 VALUE MARKED
 -10E0 FVALUE XMIN   10E0 FVALUE XMAX   -1E0 FVALUE YMIN   1E0 FVALUE YMAX   0E0 FVALUE MARK-X
 CREATE PLOT-MSG 54 ALLOT   0 PLOT-MSG C!
@@ -90,7 +92,8 @@ FVALUES LO HI A B FA M FM G1 G2
 
 : COMPILE-EXPR ( -- )
   RPN-FORGET-LITS  0 TO PLOT-XT
-  EXPR COUNT ['] RPN-COMPILE CATCH IF 2DROP S" A word in the formula is unknown" PLOT-NOTE EXIT THEN
+  EXPR COUNT INFIX>RPN IF 2DROP EXPR COUNT THEN   \ as on paper, else RPN
+  ['] RPN-COMPILE CATCH IF 2DROP S" A word in the formula is unknown" PLOT-NOTE EXIT THEN
   TO PLOT-XT ;
 
 \ Finding things near the cursor
@@ -150,8 +153,9 @@ FVALUES LO HI A B FA M FM G1 G2
   CUR-X TO M  FDUP XMIN M F- F* M F+  FSWAP XMAX M F- F* M F+  NEW-RANGE  M GO-TO ;
 : PLOT-HELP ( -- )
   S" Graph" TEXT-PAGE
-  S" The formula is in the calculator's language, with" PAGE-LINE
-  S" x for x:  x sin x /   x sq 2 -   1 x x * 1 + /" PAGE-LINE  S" " PAGE-LINE
+  S" Write the formula as on paper, with x for x:" PAGE-LINE
+  S" sin(x)/x   x^2 - 2   1/(x^2 + 1)   or in RPN, as" PAGE-LINE
+  S" the calculator takes it:  x sin x /   x sq 2 -" PAGE-LINE
   S" E          type a new formula" PAGE-LINE
   S" X          the x range, as two numbers: -5 5" PAGE-LINE
   S" Y          the y range, or nothing for automatic" PAGE-LINE

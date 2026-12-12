@@ -5,7 +5,9 @@ Moon, satellite orbits (SGP4 and SDP4), AMSAT GP and TLE data, passes and
 Doppler shift, Maidenhead grid squares, a world map, HF propagation, number
 formatting; screens, lists, menus, worksheets and a file browser; text,
 UTF-8, HTML, XML and JSON; ZIP files; fetching from the web on a Pico 2 W;
-time zones; and a `REQUIRE` that works with `MARKER`. The
+time zones; file transfers (XMODEM, YMODEM, ZMODEM, Kermit) and updates;
+SFTP, MQTT, email and language models; formulas as on paper; Morse code;
+tuning a radio; and a `REQUIRE` that works with `MARKER`. The
 [apps](../README.md) are built from them.
 
 | File | What it gives you | Needs | Dictionary |
@@ -48,6 +50,19 @@ time zones; and a `REQUIRE` that works with `MARKER`. The
 | `jsonfile.fs` | JSON too big for memory, an object at a time from a file | json | 2 KB |
 | `places.fs` | a place typed in: a locator, a latitude and longitude, or a city with its time zone | screen, maidenhead | 2 KB |
 | `cards.fs` | playing cards for patience games: piles, moves taken back, cards drawn | game | 3 KB |
+| `xfer.fs` | sending and receiving files over any link: XMODEM, YMODEM and plain text | util | 13 KB |
+| `zmodem.fs` | ZMODEM, sending and receiving, carrying on a broken transfer | xfer | 12 KB |
+| `kermit.fs` | Kermit, sending and receiving, for links that eat control characters | xfer | 15 KB |
+| `sha.fs` | SHA-256 of a string or a file, as hex | | 2 KB |
+| `update.fs` | bringing the apps and books up to the newest release, over Wi-Fi or from a zip; the firmware's UF2 | util, zip, sha, web | 15 KB |
+| `roots.pem` | the root certificates most web sites chain to, for `TLS-CA` | | |
+| `sftp.fs` | files on another computer over SSH (SFTP), on a Pico 2 W | util | 14 KB |
+| `mqtt.fs` | MQTT: publishing to a broker and hearing what is published, on a Pico 2 W | util | 8 KB |
+| `smtp.fs` | sending email through a mail server, on a Pico 2 W | util | 8 KB |
+| `llm.fs` | asking a language model through Ollama's or OpenAI's chat API, on a Pico 2 W | util, json | 5 KB |
+| `infix.fs` | formulas as on paper (`2*(3+4)^2`) made into the RPN of `rpn.fs` | | 3 KB |
+| `morse.fs` | Morse code: each character's code, and the character a code stands for | util | 1 KB |
+| `rig.fs` | tuning a radio: Icom CI-V, Yaesu and Kenwood CAT, over a serial port or a Bluetooth LE adapter | | 2 KB |
 
 Each file loads the ones it needs with `REQUIRE`, using paths that start
 at `apps/`, so run your program from the folder that holds `apps` (`/forth`
@@ -1067,6 +1082,127 @@ What the games share.
 ```forth
 : RUN ( -- )  FRAME-START  BEGIN  ( move and draw )  20 FRAME  KEY? UNTIL ;
 ```
+
+## xfer.fs, zmodem.fs and kermit.fs
+
+File transfers over a link: any file id that reads and writes a stream, a
+UART's, a TCP connection's, a Bluetooth link's, an SSH session's, or
+`CONSOLE-PORT`'s (the console's own serial links). The Terminal and Files
+apps use them; at the console the words below run a transfer through the
+console's serial links with a terminal program on the computer (Tera Term,
+minicom, SyncTERM, `sz`/`rz`, `kermit`).
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `XF-LINK` | ( -- fileid ) | a `VALUE`: the link the transfers use |
+| `XM-SEND` `XM-RECEIVE` | ( c-addr u -- ior ) | a file by XMODEM (CRC and 1K blocks, or checksum with an old receiver) |
+| `YM-SEND` | ( c-addr u -- ior ) | files by YMODEM, their names separated by spaces |
+| `YM-RECEIVE` | ( -- ior ) | YMODEM files into the current folder (`TRUE TO YM-STREAM` asks for YMODEM-G) |
+| `AS-SEND` `AS-CAPTURE` | ( c-addr u -- ior ) | a text file line by line; what comes, into a file, until Esc or `AS-QUIET` ms (a minute) of quiet |
+| `ZM-SEND` `ZM-RECEIVE` | ( c-addr u -- ior ) ( -- ior ) | ZMODEM (zmodem.fs) |
+| `K-SEND` `K-RECEIVE` | ( c-addr u -- ior ) ( -- ior ) | Kermit (kermit.fs) |
+| `RX` `SX` `RB` `SB` `RZ` `SZ` `RK` `SK` | ( "name ..." -- ) | at the console: receive or send by XMODEM, YMODEM, ZMODEM or Kermit |
+| `XF-FILES` `XF-TOTAL` | ( -- n ) | the files and bytes the last transfer moved |
+
+An ior is 0, -1 when the other end cancelled or gave up, or the file's or
+the link's error; Brk stops a transfer (-28), and so does Esc (-1, telling
+the other end). `ZM-ESCAPE` escapes every control character for a link that
+eats some, `ZM-WINDOW` limits how far a ZMODEM sender gets ahead of the
+answers for a link that can lose bytes, and `ZM-RESUME` lets a file be
+carried on from what the other end has already. Each file's header says the
+rest.
+
+## sha.fs and update.fs
+
+`S" abc" SHA256$` gives the 64 hex digits of a string's SHA-256, and
+`S" name" FILE-SHA256 ( -- c-addr u ior )` a file's, with the firmware's
+`SHA256-INIT`, `SHA256-ADD` and `SHA256-END` underneath.
+
+update.fs brings the apps, libraries and books on the card up to the newest
+release, as Settings' "Files and updates" does: over Wi-Fi from GitHub, or
+from a release's `calcforth-apps.zip` on the card. It replaces only what
+changed, checks every file against the SHA-256 the release lists in its
+`calcforth-manifest.txt`, carries on a download that broke off, keeps what
+it replaced so that `UNDO-UPDATE` can put it back, and leaves a file you
+changed alone, with the new one beside it as `name.new`. GitHub's
+certificates are checked against `roots.pem`.
+
+| Word | Stack | Meaning |
+|---|---|---|
+| `UPDATE-CHECK` | ( -- ior ) | what the newest release would change: `U-VERSION` (counted), `U-NEW#` files of `U-BYTES` bytes, `U-KEEP#` of them yours |
+| `UPDATE-INSTALL` | ( -- ior ) | then fetch the apps zip and put the files in |
+| `UPDATE-APPS` | ( -- ior ) | both |
+| `.UPDATES` | ( -- ) | check, and say what was found |
+| `UPDATE-FROM-ZIP` | ( c-addr u -- ior ) | the same from a zip on the card |
+| `UNDO-UPDATE` | ( -- ior ) | put back what the last update replaced |
+| `FIRMWARE-GET` | ( -- c-addr u ior ) | the release's UF2 file for this PicoCalc, into the UF2 loader's folder |
+| `GET-URL` | ( url u path u sum u -- ior ) | any file into a file, carried on if it breaks off, checked if sum (hex) is given |
+| `U-ERROR$` | ( ior -- c-addr u ) | what went wrong, in words |
+
+## sftp.fs, mqtt.fs, smtp.fs and llm.fs
+
+Internet services for a Pico 2 W. Each file's header has an example; in
+short:
+
+```forth
+S" 10.0.0.5" 22 SFTP-CONNECT THROW  SFTP-KEY TYPE     \ check the host key!
+S" my password" S" paul" SFTP-LOGIN THROW
+S" notes.txt" S" /notes.txt" SFTP-GET THROW            \ remote, then local
+S" /forth/x.fs" S" x.fs" SFTP-PUT THROW                \ local, then remote
+SFTP-CLOSE
+
+S" broker.lan" 1883 S" picocalc" MQTT-CONNECT THROW
+S" 21.5" S" picocalc/temp" MQTT-PUBLISH THROW
+S" home/#" MQTT-SUBSCRIBE THROW
+BEGIN MQTT-POLL IF MQTT-TOPIC TYPE SPACE MQTT-MESSAGE TYPE CR THEN KEY? UNTIL
+
+S" smtp.example.com" 465 SMTP-SERVER
+S" me@example.com" S" my password" SMTP-LOGIN  S" me@example.com" SMTP-FROM
+S" you@example.org" S" Hello" S" A note from my PicoCalc." SMTP-SEND THROW
+
+S" http://192.168.1.20:11434/api/chat" LLM-URL  S" llama3.2" LLM-MODEL
+S" Why is the sky blue? In a sentence." LLM-ASK THROW TYPE
+```
+
+SFTP also lists, renames and removes (`SFTP-LIST`, `SFTP-RENAME`,
+`SFTP-RM`, `SFTP-MKDIR`, `SFTP-RMDIR`, `SFTP-STAT`). MQTT works at QoS 0,
+with a login (`MQTT-USER`), TLS (`MQTT-TLS`) and retained messages
+(`MQTT-RETAIN`). Mail goes over TLS on port 465 unless `FALSE TO SMTP-TLS`
+(a relay on your own network). The language model may be Ollama's or any
+server with OpenAI's chat API (OpenAI, Groq, OpenRouter, LM Studio,
+llama.cpp), with `LLM-KEY` for a key; the conversation is kept until
+`LLM-FORGET`.
+
+## infix.fs
+
+`INFIX>RPN ( c-addr u -- c-addr' u' ior )` turns a formula written as on
+paper into the language of `rpn.fs`, which the calculators and the grapher
+work out: `S" sin(x)/x" INFIX>RPN THROW TYPE` shows `x sin x /`. It knows
+`+ - * / ^` (powers from the right: `2^3^2` is `2^9`), a `-` in front, `!`
+after a number, brackets, functions with their arguments separated by commas
+(`atan2(y, x)`), and the numbers `rpn.fs` reads (`4k7`, `100n`). A formula
+that is not one gives `INFIX-BAD`.
+
+## morse.fs and rig.fs
+
+morse.fs has each character's Morse code: `CHAR K CODE$ TYPE` shows `-.-`,
+and `CODE>CHAR` reads a code back (kept as bits, a 1 and then a bit for each
+element, 1 for a dah). The Morse trainer and the Scope's decoder use it.
+
+rig.fs tunes a radio, as SatTrack does through a pass:
+
+```forth
+ICOM-SAT  $A2 TO CIV-ADDR  TRUE TO UP-ON-MAIN     \ an IC-9700 in satellite mode
+19200 28 28 RIG-UART THROW                        \ CI-V, one wire on GP28
+145.950E6 RIG-DOWN THROW   435.300E6 RIG-UP THROW
+RIG-CLOSE
+```
+
+The kinds are `ICOM` `ICOM-SAT` `FT817` `FT847` `YAESU` and `KENWOOD`;
+`RIG-DOWN` tunes the receiver and `RIG-UP` the transmitter, in hertz as
+floats; `RIG-BLE ( c-addr u -- ior )` reaches the radio through a Bluetooth
+LE serial adapter by its address instead. The SatTrack guide has a table of
+which radios each kind suits.
 
 ## The rest of util.fs, astro.fs, gpdata.fs, track.fs, maidenhead.fs and worldmap.fs
 

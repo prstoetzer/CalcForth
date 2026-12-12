@@ -391,6 +391,16 @@ static void w_dot_version(void) {
     forth_cr();
 }
 
+static void w_version_str(void) { /* VERSION$ ( -- c-addr u ) */
+    push((cell)CALCFORTH_VERSION);
+    push((cell)strlen(CALCFORTH_VERSION));
+}
+static void w_firmware_str(void) { /* FIRMWARE$ ( -- c-addr u ) */
+    const char *s = hal_firmware_name();
+    push((cell)s);
+    push((cell)strlen(s));
+}
+
 static void w_dot_free(void) {
     char buf[96];
     if (vm.out_col) forth_cr();
@@ -400,6 +410,9 @@ static void w_dot_free(void) {
     forth_cr();
     snprintf(buf, sizeof buf, "Heap:       %lu bytes free (largest %lu)", (unsigned long)heap_free_bytes(),
              (unsigned long)heap_largest());
+    forth_puts(buf);
+    forth_cr();
+    snprintf(buf, sizeof buf, "Words in C: %d of %d", cword_count, cword_slots());
     forth_puts(buf);
     forth_cr();
 }
@@ -594,6 +607,8 @@ const cword_t sys_words[] = {
     {"REBOOT", w_reboot, 0},
     {"BOOTSEL", w_bootsel, 0},
     {".VERSION", w_dot_version, 0},
+    {"VERSION$", w_version_str, 0},
+    {"FIRMWARE$", w_firmware_str, 0},
     {".FREE", w_dot_free, 0},
     {".TIME", w_dot_time, 0},
     {".UTC", w_dot_utc, 0},

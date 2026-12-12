@@ -561,9 +561,15 @@ static int ops_no_read(void *h, void *buf, uint32_t n, uint32_t *got) {
 }
 static int ops_no_write(void *h, const void *buf, uint32_t n) { return ERR_UNSUPPORTED; }
 
-const stream_ops_t net_tcp_ops = {ops_read, ops_write, ops_flush, ops_close};
-const stream_ops_t net_listen_ops = {ops_no_read, ops_no_write, NULL, ops_close};
-const stream_ops_t net_udp_ops = {ops_no_read, ops_no_write, NULL, ops_close};
+static int ops_timeout(void *h, uint32_t ms) {
+    net_set_timeout((nsock_t *)h, ms);
+    return 0;
+}
+static int ops_available(void *h) { return net_available((nsock_t *)h); }
+
+const stream_ops_t net_tcp_ops = {ops_read, ops_write, ops_flush, ops_close, ops_timeout, ops_available};
+const stream_ops_t net_listen_ops = {ops_no_read, ops_no_write, NULL, ops_close, ops_timeout, NULL};
+const stream_ops_t net_udp_ops = {ops_no_read, ops_no_write, NULL, ops_close, ops_timeout, NULL};
 
 int net_register(nsock_t *s, const stream_ops_t *ops, cell *fid) {
     int r = file_open_stream(ops, s, fid);

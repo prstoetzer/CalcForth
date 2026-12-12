@@ -7,6 +7,7 @@
 REQUIRE apps/lib/track.fs
 REQUIRE apps/lib/maidenhead.fs
 REQUIRE apps/lib/worldmap.fs
+UNUSED 120000 > [IF] REQUIRE apps/lib/rig.fs [THEN]   \ tuning a radio: not on a Pico, for want of room
 DECIMAL
 
 WORDLIST CONSTANT SATTRACK-WORDS        \ everything but SATTRACK lives here
@@ -279,6 +280,39 @@ FVALUES TP-AOS TP-LOS TP-TCA TP-MAX TP-AOSAZ TP-LOSAZ TP-WHEN
   $CLEAR S" Sun  el " $+ NOW SUN-AZEL FNIP 0 $DEG  21 $SIDE
   NOW MOON-AZEL $CLEAR S" Moon el " $+ 0 $DEG S"  az " $+ 0 $DEG  22 $SIDE ;
 
+\ ================================================================ the radio
+\ apps/sattrack/rig.cfg says which radio, and how it is connected (see the
+\ guide); R on the tracking screen starts and stops tuning it, once a
+\ second, to the frequency shown, Doppler and all.
+[DEFINED] RIG-TUNE [IF]
+0 VALUE RIG-HOW   0 VALUE RIG-BAUD   0 VALUE RIG-TX   0 VALUE RIG-RX   CREATE RIG-ADDR 32 ALLOT
+: SERIAL-RIG ( baud tx rx -- )  TO RIG-RX TO RIG-TX TO RIG-BAUD  1 TO RIG-HOW ;
+: BLE-RIG ( "address" -- )  PARSE-NAME RIG-ADDR 32 PLACE-MAX  2 TO RIG-HOW ;
+: RIG-FILE ( -- c-addr u )  S" rig.cfg" APP-FILE ;
+: RIG-OPEN ( -- ior )
+  RIG-HOW CASE 1 OF RIG-BAUD RIG-TX RIG-RX RIG-UART ENDOF 2 OF RIG-ADDR COUNT RIG-BLE ENDOF -21 SWAP ENDCASE ;
+: RIG-SWITCH ( -- )   \ R: tuning the radio on or off
+  RIG IF RIG-CLOSE S" The radio is left as it is" NOTE EXIT THEN
+  0 TO RIG-HOW  RIG-FILE ?INCLUDE DROP
+  RIG-HOW 0= KIND 0= OR IF S" No radio: say which in apps/sattrack/rig.cfg" NOTE EXIT THEN
+  S" Connecting to the radio..." NOTE
+  RIG-OPEN ?DUP IF <$ S" The radio could not be reached: error " $+ N>$ $+ $> NOTE EXIT THEN
+  <$ S" Tuning the " $+ RIG-NAME $+ S"  (R stops)" $+ $> NOTE ;
+: TUNE-RIG ( -- )   \ the radio to the frequency shown, now
+  RIG 0= IF EXIT THEN
+  SAT-FREQ DUP 0< IF DROP EXIT THEN FREQ# >R
+  R@ FQ>DOWN F@ F0= 0= IF R@ FQ>DOWN F@ FDUP DOPPLER F+ RIG-DOWN ?DUP IF
+    RIG-CLOSE <$ S" The radio stopped answering: error " $+ N>$ $+ $> NOTE R> DROP EXIT THEN THEN
+  R@ FQ>UP F@ F0= 0= IF R@ FQ>UP F@ UPLINK RIG-UP ?DUP IF
+    RIG-CLOSE <$ S" The radio stopped answering: error " $+ N>$ $+ $> NOTE THEN THEN
+  R> DROP ;
+: STOP-RIG ( -- )  RIG-CLOSE ;   \ as SatTrack ends
+[ELSE]
+: RIG-SWITCH ( -- )  S" A Pico has no room to tune a radio as well" NOTE ;
+: TUNE-RIG ( -- ) ;
+: STOP-RIG ( -- ) ;
+[THEN]
+
 0 VALUE MARK-X  0 VALUE MARK-Y  0 VALUE MARKED
 : .POLAR ( -- )   \ the pass, and where the satellite is now
   NEW-PLOT IF POLAR FALSE TO NEW-PLOT FALSE TO MARKED THEN
@@ -292,7 +326,7 @@ FVALUES TP-AOS TP-LOS TP-TCA TP-MAX TP-AOSAZ TP-LOSAZ TP-WHEN
 : TRACK-UPDATE ( -- )
   ?PASS  NOW SAT-AT
   SGP4-ERROR IF RED COLOR 0 1 S" These elements no longer work (decayed?)" 53 FIELD EXIT THEN
-  .WHERE 4 .NEXT 5 .DOPPLER .AGE .SIDE .POLAR ;
+  .WHERE 4 .NEXT 5 .DOPPLER TUNE-RIG .AGE .SIDE .POLAR ;
 
 \ ================================================================ 2: passes
 
@@ -717,6 +751,7 @@ CREATE DT 6 CELLS ALLOT   \ year month day hour minute second
   0 10 S" *         Mark or unmark it as a favourite" AT-TEXT
   0 11 S" A         Favourites only, or every satellite" AT-TEXT
   0 12 S" D         The next frequency (tracking screen)" AT-TEXT
+  0 13 S" R         Tune the radio to it (rig.cfg)" AT-TEXT
   0 14 S" - and +   10 minutes back or ahead" AT-TEXT
   0 15 S" [ and ]   An hour back or ahead" AT-TEXT
   0 16 S" N         Back to now" AT-TEXT
@@ -779,6 +814,7 @@ CREATE DT 6 CELLS ALLOT   \ year month day hour minute second
   ENDCASE ;
 : TRACK-KEY ( key -- key | 0 )
   DUP >UPPER [CHAR] D = IF DROP NEXT-FREQ NOW SAT-AT 5 .DOPPLER 0 EXIT THEN
+  DUP >UPPER [CHAR] R = IF DROP RIG-SWITCH 0 EXIT THEN
   DUP K-ENTER = IF DROP FALSE TO PASSES-OK S-PASSES SHOW 0 THEN ;
 : PK-TYPE ( char -- )   \ a character typed in the satellite list
   PK-FIND C@ 20 < IF PK-FIND COUNT + C!  PK-FIND C@ 1+ PK-FIND C!  PK-MATCH ELSE DROP THEN PK-FOOT ;
@@ -898,7 +934,7 @@ SET-CURRENT   \ SATTRACK goes in the word list that was current
   GET-ORDER SATTRACK-WORDS SWAP 1+ SET-ORDER
   FDEPTH FDEPTH0 !  STATUS? >R  FONT@ >R  1 FONT STATUS-OFF CURSOR-OFF
   ['] START CATCH
-  ['] SAVE-CFG CATCH DROP
+  ['] SAVE-CFG CATCH DROP  ['] STOP-RIG CATCH DROP
   FDEPTH FDEPTH0 @ - 0 MAX 0 ?DO FDROP LOOP
   R> FONT  R> IF STATUS-ON THEN  CURSOR-ON PAGE  PREVIOUS
   DUP -28 = IF DROP 0 THEN THROW ;

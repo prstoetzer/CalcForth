@@ -1,6 +1,7 @@
 \ settings.fs -- Settings: the processor's speed, the screen and its light,
 \ sound, the serial ports, the time zone and the clock, starting with the
-\ menu, Wi-Fi, and what the PicoCalc has.  Most of them are CalcForth's
+\ menu, Wi-Fi, files and updates (apps/settings/files.fs), and what the
+\ PicoCalc has.  Most of them are CalcForth's
 \ OPTION settings, kept across power-off (OPTION LIST shows them at the
 \ prompt); the others are the clock, autoexec.fs and Wi-Fi's own file.
 \ The Settings tile of the menu, or  INCLUDE apps/settings/settings.fs  then  SETTINGS
@@ -18,15 +19,15 @@ DECIMAL
 : NTH$ ( addr i -- c-addr u )  0 ?DO COUNT + LOOP COUNT ;   \ in a list of counted strings
 
 \ ---------------------------------------------------------------- the settings
-18 CONSTANT #ITEMS
-CREATE ITEM-ROWS  2 C, 3 C, 4 C, 5 C, 6 C, 7 C, 8 C, 9 C, 10 C,  12 C, 13 C, 14 C, 15 C,  17 C, 18 C, 19 C,  21 C, 22 C,
+19 CONSTANT #ITEMS
+CREATE ITEM-ROWS  2 C, 3 C, 4 C, 5 C, 6 C, 7 C, 8 C, 9 C, 10 C,  12 C, 13 C, 14 C, 15 C,  17 C, 18 C, 19 C,  21 C, 22 C, 23 C,
 : ITEM-ROW ( i -- row )  ITEM-ROWS + C@ ;
 CREATE LABELS
   ," Processor speed" ," Screen bus" ," Font" ," Text colour" ," Background"
   ," Screen light" ," Keyboard light" ," Screen off after" ," Status line"
   ," Volume" ," Serial port (USB-C)" ," Serial speed" ," USB serial port"
   ," Time zone" ," Date and time" ," Start with the menu"
-  ," Wi-Fi" ," About this PicoCalc"
+  ," Wi-Fi" ," Files and updates" ," About this PicoCalc"
 CREATE HINTS
   ," Faster runs programs sooner, using more battery"
   ," How fast pictures go to the screen"
@@ -45,6 +46,7 @@ CREATE HINTS
   ," Enter sets the clock (Wi-Fi sets it by itself)"
   ," Or at the prompt, as CalcForth starts"
   ," Enter chooses a network; it is kept for next time"
+  ," Updates, file sharing and transfers, the USB drive"
   ," Enter shows the firmware, memory, card and battery"
 \ the OPTION behind each of the first 13
 CREATE OPT-NAMES
@@ -94,7 +96,7 @@ VARIABLE NEW-FONT   VARIABLE NEW-STATUS
   TIME&DATE {: s m h d mo y :}
   y N>$ $+ [CHAR] - $C+ mo 2 N>$0 $+ [CHAR] - $C+ d 2 N>$0 $+ BL $C+
   h 2 N>$0 $+ [CHAR] : $C+ m 2 N>$0 $+ ;
-[DEFINED] WIFI-STATUS [IF]
+[DEFINED] IP-ADDRESS [IF]   \ (web.fs pretends to have WIFI-STATUS where there is no Wi-Fi)
 : IP$+ ( ip -- )  4 0 DO DUP 24 I 8 * - RSHIFT 255 AND N>$ $+ I 3 < IF [CHAR] . $C+ THEN LOOP DROP ;
 : WIFI$+ ( -- )
   WIFI-STATUS CASE
@@ -133,6 +135,7 @@ VARIABLE NEW-FONT   VARIABLE NEW-STATUS
     15 OF AUTOSTART? IF S" yes" ELSE S" no" THEN $+ ENDOF
     16 OF WIFI$+ ENDOF
     17 OF S" Enter" $+ ENDOF
+    18 OF S" Enter" $+ ENDOF
   ENDCASE  $@ ;
 
 22 CONSTANT VCOL   \ where values start
@@ -249,7 +252,8 @@ CREATE NUMS 6 CELLS ALLOT   VARIABLE #NUMS
     13 OF PICK-ZONE ENDOF
     14 OF SET-CLOCK ENDOF
     16 OF [DEFINED] WIFI-SETUP [IF] ['] WIFI-SETUP CONSOLE-PAGE [THEN] ENDOF
-    17 OF ['] ABOUT CONSOLE-PAGE ENDOF
+    17 OF S" apps/settings/files.fs" INCLUDED  DRAW-ALL ENDOF
+    18 OF ['] ABOUT CONSOLE-PAGE ENDOF
     1 CHANGE
   ENDCASE ;
 

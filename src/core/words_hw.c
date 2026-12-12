@@ -10,6 +10,7 @@
 #include "forth.h"
 #include "hal.h"
 #include "hw.h"
+#include "clock.h"
 
 static void leave_msg(cell ior, const char *msg) { forth_ior_msg(ior, msg); }
 
@@ -98,7 +99,13 @@ static int u_close(void *h) {
     return 0;
 }
 
-static const stream_ops_t uart_ops = {u_read, u_write, u_flush, u_close};
+static int u_timeout(void *h, uint32_t ms) {
+    ((ustream_t *)h)->timeout_ms = ms;
+    return 0;
+}
+static int u_available(void *h) { return hw_uart_avail(((ustream_t *)h)->u); }
+
+static const stream_ops_t uart_ops = {u_read, u_write, u_flush, u_close, u_timeout, u_available};
 
 static ustream_t *ustream_of(cell fid) {
     ustream_t *s = (ustream_t *)file_stream(fid, &uart_ops);
@@ -516,7 +523,79 @@ static void w_kbd_reg_store(void) { /* ( n reg -- ) */
     if (hw_kbd_reg((int)reg, (int)v) < 0) forth_throw_msg(ERR_UNSUPPORTED, "the keyboard controller did not answer");
 }
 
+static void w_bios_type(void) { push(hw_bios_type()); } /* ( -- n ) */
+static void w_bios_clock(void) { /* ( -- flag ) the system clock from the custom BIOS's */
+    int64_t t;
+    bool ok = hw_bios_clock(&t);
+    if (ok) hal_set_utc_us(t * 1000000);
+    push(FLAG(ok));
+}
+static void w_bios_clock_store(void) { /* ( -- ior ) the custom BIOS's clock from the system clock */
+    push(hal_time_valid() ? hw_bios_clock_set(clock_utc()) : -21);
+}
+
+static void w_adc_capture(void) { /* ( addr n channel rate -- ior ) */
+    cell rate = pop(), ch = pop(), n = pop();
+    uintptr_t a = (uintptr_t)pop();
+    if (ch < 0 || ch > 4 || n < 1 || rate < 1 || rate > 500000) forth_throw(ERR_RANGE);
+    if (a & 1) forth_throw(ERR_ALIGN);
+    if (ch < 4) hw_pin_check(26 + (int)ch);
+    push(hw_adc_capture((uint16_t *)a, (uint32_t)n, (int)ch, (uint32_t)rate));
+}
+static void w_usb_drive_on(void) { push(hal_usb_drive(true)); }   /* ( -- ior ) */
+static void w_usb_drive_off(void) { hal_usb_drive(false); }       /* ( -- ) */
+static void w_usb_drive_q(void) { push(hal_usb_drive_state()); }  /* ( -- n ) */
+static void say(const char *s) { forth_type(s, (cell)strlen(s)); }
+/* USB-DRIVE ( -- ) the card as a drive on the computer at the Pico's own USB
+ * port, until the computer ejects it or a key is pressed here */
+static void w_usb_drive(void) {
+    int r = hal_usb_drive(true);
+    if (r) {
+        say(r == -21 ? "Connect the Pico's own USB port to a computer first.\n" : "There is no SD card to share.\n");
+        return;
+    }
+    say("The SD card is a USB drive on the computer: eject it there to end,\n"
+        "or press a key here (after the computer has finished writing).\n");
+    for (;;) {
+        if (hal_usb_drive_state() == 3) {
+            hal_usb_drive(false);
+            say("Ejected: the card is back.\n");
+            return;
+        }
+        if (forth_key_avail()) {
+            forth_key();
+            if (hal_usb_drive_state() == 2) {
+                say("The computer may still be using it: Y ends anyway ");
+                int k = forth_key();
+                char e[3] = {(char)(k >= 32 && k < 127 ? k : ' '), '\n', 0};
+                say(e);
+                if ((k | 32) != 'y') continue;
+            }
+            hal_usb_drive(false);
+            say("The card is back.\n");
+            return;
+        }
+        if (vm.break_flag) { /* Brk: the card back, then stop as ever */
+            vm.break_flag = 0;
+            hal_usb_drive(false);
+            say("The card is back.\n");
+            forth_throw(ERR_INTERRUPT);
+        }
+        forth_flush();
+        hal_delay_us(20000);
+        hal_poll();
+    }
+}
+
 const cword_t hw_words[] = {
+    {"ADC-CAPTURE", w_adc_capture, 0},
+    {"USB-DRIVE-ON", w_usb_drive_on, 0},
+    {"USB-DRIVE-OFF", w_usb_drive_off, 0},
+    {"USB-DRIVE?", w_usb_drive_q, 0},
+    {"USB-DRIVE", w_usb_drive, 0},
+    {"BIOS-TYPE", w_bios_type, 0},
+    {"BIOS-CLOCK", w_bios_clock, 0},
+    {"BIOS-CLOCK!", w_bios_clock_store, 0},
     {"UART-OPEN", w_uart_open, 0},
     {"UART-BAUD", w_uart_baud, 0},
     {"UART-BAUD@", w_uart_baud_fetch, 0},

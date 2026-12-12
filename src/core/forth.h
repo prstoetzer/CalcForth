@@ -13,7 +13,7 @@
 #include <setjmp.h>
 #include <string.h>
 
-#define CALCFORTH_VERSION "1.2.6"
+#define CALCFORTH_VERSION "1.3.0"
 
 /* ------------------------------------------------------------------ */
 /* Cell types                                                          */
@@ -34,6 +34,13 @@ typedef double fcell;
 #define CELLSZ ((cell)sizeof(cell))
 #define FLOATSZ ((cell)sizeof(fcell))
 #define CELL_MIN ((cell)((ucell)1 << (CELL_BITS - 1)))
+/* make check-asan: the decoders' buffers come from malloc, not the Forth
+ * heap, so the address sanitizer sees each one's ends */
+#ifdef CALCFORTH_SANITIZE
+#define SANITIZE_HEAP 1
+#else
+#define SANITIZE_HEAP 0
+#endif
 #define CELL_MAX ((cell)(((ucell)1 << (CELL_BITS - 1)) - 1))
 #define ALIGN_UP(x, a) (((ucell)(x) + ((a)-1)) & ~(ucell)((a)-1))
 
@@ -287,6 +294,7 @@ typedef struct vm {
     int quiet;              /* suppress " ok" */
     cell out_col;           /* approximate output column (for ?CR) */
     uint8_t *cstack_limit;  /* C stack guard */
+    cell idle_xt;           /* run while KEY and MS wait (PAUSE, for background jobs), or 0 */
     cell user_area[64];     /* scratch for USER-like variables */
 } vm_t;
 
@@ -362,6 +370,8 @@ static inline cell *xt_body(cell xt) { return (cell *)xt + 1; }
 /* vm.c */
 void vm_run(cell *ip);
 void forth_execute(cell xt);
+bool forth_idle_wanted(void);   /* are there jobs, or an idle word? */
+cell forth_idle(void);   /* KEY and MS waiting: the jobs and the idle word, every 10 ms, never inside themselves; 0 or an error to throw */
 bool valid_xt(cell xt);
 const void *vm_label(int tok);
 
@@ -376,6 +386,8 @@ cell header(const char *name, cell len, cell token);
 cell make_prim(const char *name, int tok, uint8_t flags);
 cell make_cword(const char *name, cfunc_t fn, uint8_t flags);
 void register_cwords(const cword_t *tab);
+int  cword_slots(void);
+extern int cword_count;
 cell find_in(wordlist_t *wl, const char *name, cell len);
 cell find_name(const char *name, cell len);
 cell find_xt_name(const char *name);   /* C string, all wordlists; xt or 0 */
@@ -433,6 +445,19 @@ extern const cword_t memory_words[];
 extern const cword_t facility_words[];
 extern const cword_t sys_words[];
 extern const cword_t platform_words[];
+extern const cword_t link_words[];
+
+/* checksums (words_link.c) */
+typedef struct {
+    uint32_t h[8];
+    uint64_t len;
+    uint8_t buf[64];
+    uint32_t n;
+} sha256_t;
+void sha256_init(sha256_t *s);
+void sha256_add(sha256_t *s, const void *data, size_t n);
+void sha256_end(sha256_t *s, uint8_t out[32]);
+uint32_t crc32_update(uint32_t crc, const uint8_t *p, size_t n);
 
 /* output helpers (words_core.c) */
 void forth_emit(int c);

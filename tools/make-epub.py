@@ -173,7 +173,8 @@ class Book:
         self.images = {}     # source path -> name in the book
         self.anchors = {}    # heading id -> file
         self.docs = {}       # source .md path -> its first part's file
-        self.preamble = ''   # what a book's first document says before its first chapter
+        self.preamble = BeautifulSoup('', 'html.parser')   # what a book's first document says before its first chapter
+        self.preamble_src = None
 
     def add_document(self, path, split_level=None, skip_titles=(), part_title=None, drop_h1=False):
         with open(path, encoding='utf-8') as f:
@@ -194,7 +195,9 @@ class Book:
             if title in skip_titles:
                 continue
             if not title and split_level and not self.parts:   # words before the first chapter
-                self.preamble += ''.join(str(n) for n in nodes)
+                for n in nodes:
+                    self.preamble.append(n)
+                self.preamble_src = os.path.relpath(path, ROOT)
                 continue
             fname = 'part%03d.xhtml' % (len(self.parts) + 1)
             first = first or fname
@@ -225,7 +228,10 @@ class Book:
 
     def _links(self):
         """Links inside the book point to its parts; links to other documents keep their text."""
-        for fname, _, frag, src in self.parts:
+        frags = [(frag, src) for _, _, frag, src in self.parts]
+        if self.preamble_src:   # the title page's words have links too
+            frags.append((self.preamble, self.preamble_src))
+        for frag, src in frags:
             for a in frag.find_all('a'):
                 href = a.get('href', '')
                 if re.match(r'^(https?|mailto):', href):
@@ -280,7 +286,7 @@ class Book:
             title_body = ''
             if self.subtitle:
                 title_body += '<p class="subtitle">%s</p>\n' % html.escape(self.subtitle)
-            title_body += self.preamble
+            title_body += self.preamble.decode(formatter='minimal')
             title_body += '<p>CalcForth %s, %s</p>\n<p><a href="%s">%s</a></p>\n' % (
                 html.escape(version()), date.strftime('%d %B %Y').lstrip('0'), REPO, REPO)
             put(z, 'OEBPS/title.xhtml', xhtml(self.title, title_body))

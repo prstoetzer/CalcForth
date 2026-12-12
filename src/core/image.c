@@ -53,7 +53,7 @@ static void *get_mem(size_t n) {   /* the Forth heap if it has room, else the C 
     for (i = 0; i < MAX_BLOCKS && blocks[i]; i++) {
     }
     if (i == MAX_BLOCKS) fail(ERR_ALLOCATE);
-    void *p = heap_alloc(n);
+    void *p = SANITIZE_HEAP ? NULL : heap_alloc(n);
     if (!p) p = malloc(n);
     if (!p) fail(ERR_ALLOCATE);
     memset(p, 0, n);
@@ -1001,9 +1001,13 @@ static void png_decode(bool draw, int x, int y, int bw, int bh) {
     pn.ctype = h[17];
     pn.interlace = h[20];
     if (pic_w <= 0 || pic_h <= 0 || pic_w > 30000 || pic_h > 30000) fail(ERR_IMAGE_FORMAT);
+    /* only the depths PNG allows for each colour type: any other would divide
+     * by zero in png_sample, or read past the end of a row */
+    static const uint8_t depths[7] = {1 | 2 | 4 | 8 | 16, 0, 8 | 16, 1 | 2 | 4 | 8, 8 | 16, 0, 8 | 16};
+    int bit = pn.depth == 1 ? 1 : pn.depth == 2 ? 2 : pn.depth == 4 ? 4 : pn.depth == 8 ? 8 : pn.depth == 16 ? 16 : 0;
+    if (pn.ctype > 6 || !(depths[pn.ctype] & bit) || pn.interlace > 1) fail(ERR_IMAGE_FORMAT);
     if (!draw) return;
     int chans = pn.ctype == 2 ? 3 : pn.ctype == 4 ? 2 : pn.ctype == 6 ? 4 : 1;
-    if (pn.ctype == 1 || pn.ctype == 5 || pn.ctype > 6) fail(ERR_IMAGE_FORMAT);
     pn.bpp = (chans * pn.depth + 7) / 8;
     if (pn.bpp < 1) pn.bpp = 1;
     pn.pal = get_mem(768);
@@ -1360,10 +1364,10 @@ static void j_markers(bool draw) {   /* the headers, up to the scan */
             pic_h = jp.h = (int)be16(f + 1);
             pic_w = jp.w = (int)be16(f + 3);
             jp.nc = f[5];
+            if (jp.w <= 0 || jp.h <= 0) fail(ERR_IMAGE_FORMAT);   /* (a height given later, by DNL, is not supported) */
             if (!draw) return;
             if (jp.progressive) fail(ERR_IMAGE_KIND);
             if (jp.nc != 1 && jp.nc != 3) fail(ERR_IMAGE_KIND);
-            if (jp.w <= 0 || jp.h <= 0) fail(ERR_IMAGE_FORMAT);
             jp.hmax = jp.vmax = 1;
             for (int i = 0; i < jp.nc; i++) {
                 uint8_t c[3];
@@ -1401,7 +1405,7 @@ static void j_markers(bool draw) {   /* the headers, up to the scan */
             jp.restart = rd_must() << 8;
             jp.restart |= rd_must();
         } else if (m == 0xDA) {   /* the scan */
-            if (!draw) fail(ERR_IMAGE_FORMAT);
+            if (!draw || !jp.nc) fail(ERR_IMAGE_FORMAT);   /* no frame header before it */
             int ns = rd_must();
             if (ns != jp.nc) fail(ERR_IMAGE_KIND);   /* a component at a time */
             for (int i = 0; i < ns; i++) {
@@ -1410,9 +1414,11 @@ static void j_markers(bool draw) {   /* the headers, up to the scan */
                     if (jp.c[k].id == id) {
                         jp.c[k].td = t >> 4 & 3;
                         jp.c[k].ta = t & 3;
-                        j_standard(jp.c[k].td, jp.c[k].ta);
                     }
             }
+            /* every component needs its tables, even one the scan's list
+               failed to name (a damaged file): the standard ones if missing */
+            for (int k = 0; k < jp.nc; k++) j_standard(jp.c[k].td, jp.c[k].ta);
             rd_seek(next);
             return;
         }

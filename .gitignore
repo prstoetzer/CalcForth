@@ -3,6 +3,7 @@ dist/
 tests/forth2012-test-suite/
 # written by SatTrack when it runs from the repository
 apps/sattrack/sattrack.cfg
+apps/sattrack/rig.cfg
 apps/sattrack/*.tmp
 # written by the other apps when they run from the repository
 autoexec.fs
@@ -53,7 +54,18 @@ apps/office/recent.txt
 apps/world/clocks.txt
 apps/net/terminal.cfg
 apps/net/known_hosts
+apps/net/sftp.cfg
+apps/tools/tutor.sav
+apps/net/picture.tmp
+apps/net/chat.cfg
+apps/net/mqtt.cfg
+apps/net/mail.cfg
+apps/net/mail-draft.txt
 /zip.tmp
 /drawing.bmp
 /piano.mid
 *~
+tests/emu/node_modules/
+tests/emu/package-lock.json
+tests/emu/bootrom.ts
+__pycache__/

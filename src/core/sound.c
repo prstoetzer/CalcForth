@@ -208,7 +208,7 @@ static struct {
 
 /* the streams' buffers come from the Forth heap (ALLOCATE's), else the C heap */
 static void *snd_alloc(size_t n) {
-    void *p = heap_alloc(n);
+    void *p = SANITIZE_HEAP ? NULL : heap_alloc(n);
     return p ? p : malloc(n);
 }
 static void snd_free(void *p) {
@@ -248,7 +248,7 @@ static void ring_put(const int16_t *lr, int frames) {   /* the main loop's side 
         uint32_t w = st.wr & (RING - 1);
         st.ring[2 * w] = lr[2 * i];
         st.ring[2 * w + 1] = lr[2 * i + 1];
-        __atomic_signal_fence(__ATOMIC_SEQ_CST);   /* the frame before the count */
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);   /* the frame before the count (the mixer is on the other core) */
         st.wr++;
     }
 }
@@ -261,6 +261,7 @@ static void stream_mix(int32_t *acc, int n) {
             if (st.eof) st.done = true;
             return;
         }
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);   /* the count before the frames */
         uint32_t a = st.rd & (RING - 1), b = (st.rd + 1) & (RING - 1);
         int32_t f = (int32_t)(st.frac >> 1);   /* 15 bits */
         int32_t l = st.ring[2 * a] + (((st.ring[2 * b] - st.ring[2 * a]) * f) >> 15);

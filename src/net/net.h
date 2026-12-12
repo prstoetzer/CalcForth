@@ -142,6 +142,9 @@ void telnet_link_changed(bool up);
 int  http_open(const char *method, const char *url, const void *body, uint32_t blen, const char *ctype,
                cell *fid, int *status);
 int  http_last_status(void);
+int  http_add_header(const char *h, int n);   /* for the next request only */
+int64_t http_last_length(void);               /* the last body's Content-Length, or -1 */
+const char *http_last_type(void);             /* the last response's Content-Type (lower case), or "" */
 int  http_url_include(const char *url, cell *fid);
 
 /* status line text, e.g. "WiFi" (words_sys.c calls this) */

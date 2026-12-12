@@ -1,8 +1,10 @@
 # Internet
 
 Programs that fetch from the Internet: the weather, news, stock prices,
-Wikipedia, a web browser for text, a Gopher client, and a terminal for
-other computers and devices (telnet, SSH, serial ports and Bluetooth); the menu also
+Wikipedia, a web browser for text, a Gopher client, a terminal for
+other computers and devices (telnet, SSH, serial ports and Bluetooth, with
+file transfers), the SD card shared on the network, SFTP, email, MQTT and
+a chat with a language model; the menu also
 has the earthquakes from the World programs, and the space weather and
 spotting programs from the [Radio](../radio/README.md) programs. They need a Pico 2 W on Wi-Fi: set
 it up once with `WIFI-SETUP` at the prompt, and CalcForth joins the network
@@ -90,8 +92,12 @@ another engine set with `SEARCH-WITH address` in `apps/net/browser.cfg`),
 and **H** goes to the bookmarks. Forms work: choose a field, Enter types
 into it, and its button sends it.
 
-It shows no pictures (their descriptions stand in for them) and runs no
-JavaScript, so pages made by scripts show little; sites with a text
+Pictures in a page are links of their own, shown by their descriptions
+(`[picture: ...]`; tiny ones, such as spacers and icons, are left out):
+follow one and the picture fills the screen, PNG, JPEG, GIF or BMP, with
+**S** to keep it in `/pictures` and any other key to go back. A link to a
+picture opens the same way. It runs no JavaScript, so pages made by scripts
+show little; sites with a text
 version (`text.npr.org`, `lite.cnn.com`) work best. A page goes to the SD
 card as it comes (`apps/net/page.txt`), so long ones fit, and up to 500
 links are numbered.
@@ -143,9 +149,18 @@ In a session every key goes to the other computer, Esc and Ctrl-C
 included: the arrows, Home, End, Ins, Del, PgUp, PgDn and the function
 keys as xterm sends them (with Ctrl, Shift and Alt), or as a VT52's keys;
 a dumb terminal sends only characters. **Brk** (Shift+Esc) is the terminal's own:
-it offers **C** to carry on, **D** to disconnect and **L** to change the
+it offers **C** to carry on, **D** to disconnect, **L** to change the
 size of the letters, which tells the other computer the new number of
-rows and columns.
+rows and columns, and **S** and **R** to send and receive files.
+
+**File transfers** go over the connection in use, of any kind: ZMODEM,
+YMODEM, XMODEM, Kermit, or plain text (a file typed out line by line, or
+what comes captured into a file). **S** chooses a file on the card and the
+protocol, **R** the protocol to receive with; files received go into
+`/downloads`. When the other computer starts ZMODEM or Kermit itself (`sz
+file` or `kermit -s file` in its shell), the transfer starts without a
+key. Esc stops a transfer. On a computer, `lrzsz` gives `sz` and `rz`, and
+C-Kermit gives `kermit`.
 
 - **Telnet** agrees the terminal's type (`XTERM`, `VT52` or `DUMB`) and
   its size with the other computer, and echoes what is typed itself if
@@ -180,3 +195,70 @@ rows and columns.
 Telnet sends everything, passwords included, as it is typed, so use it
 only on a network you trust; SSH encrypts the whole session. Telnet, SSH
 and raw TCP need a Pico 2 W on Wi-Fi; a serial port works on any PicoCalc.
+
+## Share files
+
+`SHARE` lends the SD card to other computers on the same Wi-Fi network,
+while it runs. The screen shows an address and a PIN: open the address in
+a web browser, give the PIN as the password (with any name), and the
+card's folders are there, to download files from, upload files to (as many
+as are chosen, or dropped on the page), make folders, rename and delete.
+The same works over SFTP, for `sftp`, `scp`, FileZilla, WinSCP or
+Cyberduck: `sftp picocalc@address`, with the PIN as the password. Its key
+is made the first time and kept in `/forth/ssh_host_key`; the screen shows
+its fingerprint, to check against what `sftp` shows the first time. Esc
+stops sharing.
+
+Programs can use the web side too, with the PIN as the password (`curl -u
+:PIN http://address/files/forth/`): `GET /files/path` gives a file, or a
+folder's list as JSON; `PUT /files/path` writes the request's body as that
+file, making its folders; `DELETE /files/path` removes a file or an empty
+folder; `POST /mkdir/path` makes a folder, and `POST
+/rename/path?to=/new` renames or moves. `tools/picocalc.py` on a computer
+uses it (`--wifi address --pin PIN`). `S" 4711" SHARE-PIN` in
+`autoexec.fs` keeps one PIN instead of a new one each time. Anyone on the
+network who has the PIN can change the card, so share it on networks you
+trust.
+
+## SFTP
+
+`SFTP` reaches the files on another computer over SSH, as a computer's
+`sftp` does: its folders as a list, **Enter** to open a folder or fetch a
+file, **G** to fetch, **P** to send a file from the card, **R** to rename,
+**D** to delete, **N** to make a folder, and **L** to choose the card's
+folder that fetched files go into. Backspace or Left goes up a folder. The
+computer's key is checked against `apps/net/known_hosts`, as the Terminal
+checks it; the computer, port, user and folder are kept in
+`apps/net/sftp.cfg`, and the password is asked for each time.
+
+## Send mail
+
+`MAIL` writes an email and sends it through your mail server, as a mail
+program does (SMTP over TLS, port 465). **Enter** asks whom to send it to
+and the subject, and opens the text editor on the draft
+(`apps/net/mail-draft.txt`: save with Ctrl+S, then Esc); then **Y** sends
+it, asking for the password. The draft is kept until it has gone, and **D**
+sends it again. **O** sets the server, its port, the login and your
+address, kept in `apps/net/mail.cfg`; the password is not kept. Many mail
+services want an app password for this rather than your own.
+
+## MQTT
+
+`MQTT` shows what is published on an MQTT broker (Mosquitto, Home
+Assistant's, a public one) as it comes, and publishes from the keyboard:
+**S** listens to another topic (`#` and `+` match any part), **P**
+publishes a message, **O** sets the broker, **C** clears the list. The
+broker, its port, the client's name, a login and the topic are kept in
+`apps/net/mqtt.cfg`, the password too, as it is typed.
+
+## AI chat
+
+`CHAT` talks with a large language model: one on a computer of your own,
+through Ollama, LM Studio or llama.cpp's server, or a service with
+OpenAI's chat API (OpenAI, Groq, OpenRouter). Type a question and Enter;
+the answer follows, and the next question carries on the conversation.
+**C** starts a new one, the arrows and PgUp and PgDn go back through it,
+and **O** sets the server's address, the model, a key, and what the model
+is told first. The settings are kept in `apps/net/chat.cfg`, the key too,
+as it is typed: keep that in mind if the card is passed around.
+

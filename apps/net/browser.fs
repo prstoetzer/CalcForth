@@ -6,7 +6,9 @@
 \ W searches the web; A adds a bookmark; I shows the address; R loads it
 \ again; H or Esc goes back to the start. As in any reading: arrows and
 \ PgUp/PgDn move, S lists the headings, F finds words.
-\ It shows no pictures (their descriptions stand in for them) and runs no
+\ A picture is a numbered link, [3][its description]: Enter shows it on
+\ the whole screen (JPEG, PNG, GIF or BMP), and S there keeps it in
+\ /pictures; a link to a picture shows it the same way. It runs no
 \ JavaScript, so pages that are made by scripts show little. A page goes
 \ to the SD card as it comes (apps/net/page.txt), so long ones fit; up to
 \ 500 links are numbered. Bookmarks are in apps/net/bookmarks.txt, a line
@@ -91,7 +93,7 @@ CREATE L-OFF #LINKS-MAX CELLS ALLOT    \ where each starts in the page's text
 CREATE L-LEN #LINKS-MAX CELLS ALLOT    \ how long it is there
 CREATE L-URL #LINKS-MAX CELLS ALLOT    \ its address, or a field's name, in LTEXT
 CREATE L-VAL #LINKS-MAX CELLS ALLOT    \ a field's or button's value, in LTEXT
-CREATE L-KIND #LINKS-MAX ALLOT         \ 0 a link, 1 a field to type in, 2 a button that sends
+CREATE L-KIND #LINKS-MAX ALLOT         \ 0 a link, 1 a field to type in, 2 a button that sends, 3 a picture
 CREATE L-FORM #LINKS-MAX ALLOT         \ the form of a field or button
 0 VALUE #LINKS   0 VALUE IN-LINK
 24000 CONSTANT /LTEXT   CREATE LTEXT /LTEXT ALLOT   0 VALUE #LTEXT
@@ -155,9 +157,19 @@ CREATE TNAME 16 ALLOT
   S" </" SKIP-TO PLACE  TNAME COUNT SKIP-TO COUNT + SWAP MOVE  TNAME C@ SKIP-TO C@ + SKIP-TO C! ;
 : A-TAG ( attrs u -- )
   S" href" ATTR? DUP IF RESOLVE URL> 0 NEW-LINK ELSE 2DROP END-LINK THEN ;
-: IMG-TAG ( attrs u -- )
-  S" alt" ATTR? TRIM DUP IF [CHAR] [ W-TEXT W-UTF8 [CHAR] ] W-TEXT EXIT THEN 2DROP
-  IN-LINK IF S" [image]" W-TEXTS THEN ;
+: ALT-TEXT ( attrs u -- )  S" alt" ATTR? TRIM DUP IF [CHAR] [ W-TEXT W-UTF8 [CHAR] ] W-TEXT ELSE 2DROP THEN ;
+: LEAD-N ( c-addr u -- n flag )   \ the digits at the start, if there are any (100px)
+  DUP >R 0 0 2SWAP >NUMBER NIP R> <> >R D>S R> ;
+: TINY? ( attrs u -- flag )   \ a picture said to be smaller than 32 pixels: a spacer or a counter
+  2DUP S" width" ATTR? LEAD-N SWAP 32 < AND >R
+  S" height" ATTR? LEAD-N SWAP 32 < AND R> OR ;
+: IMG-TAG ( attrs u -- )   \ a picture: a link to it, unless it is in a link already
+  IN-LINK IF 2DUP S" alt" ATTR? NIP NIP IF ALT-TEXT ELSE 2DROP S" [image]" W-TEXTS THEN EXIT THEN
+  2DUP S" src" ATTR? {: a u s su :}
+  su 0= s su S" data:" PREFIX? OR IF a u ALT-TEXT EXIT THEN   \ none to fetch: its words stand for it
+  a u S" alt" ATTR? NIP 0= a u TINY? AND IF EXIT THEN
+  s su RESOLVE URL> 3 NEW-LINK
+  a u S" alt" ATTR? NIP IF a u ALT-TEXT ELSE S" [picture]" W-TEXTS THEN  END-LINK ;
 : FIELD-BOX ( c-addr u -- )   \ a text field: what is in it, in 12 places
   [CHAR] [ W-TEXT  12 MIN DUP >R W-TEXTS  12 R> - 0 ?DO [CHAR] _ W-C LOOP  [CHAR] ] W-C ;
 : INPUT-TAG ( attrs u -- )   \ only fields in a form are numbered
@@ -286,11 +298,86 @@ CREATE TNAME 16 ALLOT
     WFILL
   REPEAT
   END-LINK  IN-TITLE IF OUT-TRIM OUT-LEN PAGE-TITLE C! FALSE TO IN-TITLE THEN ;
+\ ---------------------------------------------------------------- pictures
+
+CREATE PIC-PATH 120 ALLOT   S" apps/net/picture.tmp" PIC-PATH PLACE
+: PIC-TMP ( -- c-addr u )  S" apps/net/picture.tmp" ;
+: URL-LEAF ( c-addr u -- c-addr' u' )   \ the last part of a URL's path, without ? or #
+  2DUP S" ?" SEARCH IF NIP - ELSE 2DROP THEN
+  2DUP S" #" SEARCH IF NIP - ELSE 2DROP THEN
+  DUP BEGIN DUP WHILE 2 PICK OVER + 1- C@ [CHAR] / = IF /STRING EXIT THEN 1- REPEAT DROP ;
+: ENDS? ( c-addr u c-addr2 u2 -- flag )   \ does the first end with the second, ignoring case?
+  {: a u b v :}  v u > IF FALSE EXIT THEN  a u + v - v b v ISAME? ;
+: PIC-EXT ( c-addr u -- c-addr2 u2 )   \ its picture ending, or nothing
+  2DUP S" .jpg" ENDS? IF 2DROP S" .jpg" EXIT THEN  2DUP S" .jpeg" ENDS? IF 2DROP S" .jpg" EXIT THEN
+  2DUP S" .png" ENDS? IF 2DROP S" .png" EXIT THEN  2DUP S" .gif" ENDS? IF 2DROP S" .gif" EXIT THEN
+  S" .bmp" ENDS? IF S" .bmp" ELSE 0 0 THEN ;
+[DEFINED] HTTP-TYPE [IF]
+: TYPE-EXT ( -- c-addr u )   \ the ending for the answer's type
+  HTTP-TYPE 2DUP S" image/png" ISAME? IF 2DROP S" .png" EXIT THEN
+  2DUP S" image/gif" ISAME? IF 2DROP S" .gif" EXIT THEN
+  2DUP S" image/bmp" ISAME? IF 2DROP S" .bmp" EXIT THEN
+  S" image/" PREFIX? IF S" .jpg" ELSE 0 0 THEN ;
+: PICTURE? ( url u -- flag )   \ is the answer a picture? what it says it is, else its address
+  HTTP-TYPE NIP IF 2DROP TYPE-EXT NIP 0<> EXIT THEN  URL-LEAF PIC-EXT NIP 0<> ;
+[ELSE]
+: TYPE-EXT ( -- c-addr u )  0 0 ;
+: PICTURE? ( url u -- flag )  URL-LEAF PIC-EXT NIP 0<> ;
+[THEN]
+CREATE PIC-NAME 64 ALLOT
+: SAFE-NAME ( url u -- )   \ a name for /pictures from its address: letters, digits, - _ and .
+  URL-LEAF 40 MIN  0 PIC-NAME C!
+  BOUNDS ?DO I C@ DUP [CHAR] 0 [CHAR] 9 1+ WITHIN OVER 32 OR [CHAR] a [CHAR] z 1+ WITHIN OR
+    OVER [CHAR] - = OR OVER [CHAR] . = OR 0= IF DROP [CHAR] _ THEN
+    PIC-NAME COUNT + C!  PIC-NAME C@ 1+ PIC-NAME C!  LOOP
+  PIC-NAME C@ 0= IF S" picture" PIC-NAME PLACE THEN
+  PIC-NAME COUNT PIC-EXT NIP 0= IF TYPE-EXT DUP 0= IF 2DROP S" .jpg" THEN PIC-NAME +PLACE THEN ;
+CREATE PIC-BUF 1024 ALLOT
+: SAVE-STREAM ( in -- ior )   \ what comes from in, into the picture file
+  PIC-TMP W/O CREATE-FILE IF 2DROP -1 EXIT THEN
+  0 {: in out n :}
+  BEGIN
+    PIC-BUF 1024 in READ-FILE ?DUP IF NIP out CLOSE-FILE DROP EXIT THEN
+    ?DUP WHILE
+    DUP n + 32768 / n 32768 / <> IF <$ S" Fetching the picture... " $+ DUP n + 1024 / N>$ $+ S"  KB" $+ $> NOTE-BAR THEN
+    DUP n + TO n  PIC-BUF SWAP out WRITE-FILE ?DUP IF out CLOSE-FILE DROP EXIT THEN
+  REPEAT  out CLOSE-FILE ;
+: PIC-WHY ( ior -- c-addr u )
+  CASE
+    -331 OF S" Not a picture this can read, or a damaged one." ENDOF
+    -332 OF S" A kind of picture this cannot show (progressive?)" ENDOF
+    -59 OF S" Too big for the memory left." ENDOF
+    >R <$ S" It could not be shown: error " $+ R@ N>$ $+ $> R>
+  ENDCASE ;
+: KEEP-PICTURE ( -- )   \ into /pictures, by its name
+  [DEFINED] MAKE-DIR [IF] S" /pictures" MAKE-DIR DROP [THEN]
+  <$ S" /pictures/" $+ PIC-NAME COUNT $+ $> 2DUP FILE-STATUS NIP 0= IF
+    2DROP S" There is one of that name in /pictures already -- any key" NOTE-BAR GETKEY DROP EXIT THEN
+  2DUP PIC-PATH COUNT 2SWAP RENAME-FILE IF 2DROP S" It could not be kept -- any key" NOTE-BAR GETKEY DROP EXIT THEN
+  PIC-PATH PLACE  <$ S" Kept as /pictures/" $+ PIC-NAME COUNT $+ S"  -- any key" $+ $> NOTE-BAR GETKEY DROP ;
+: PIC-VIEW ( -- )   \ the picture, until a key; S keeps it
+  BEGIN
+    BLACK FILL-SCREEN BLACK TEXT-BG ! BLACK COLOR
+    PIC-PATH COUNT 0 0 320 320 IMAGE-DRAW ?DUP IF ORANGE COLOR 0 12 ROT PIC-WHY 53 AT-FIELD THEN
+    PIC-PATH COUNT PIC-TMP COMPARE 0= IF S" S keeps it in /pictures, any other key: back" ELSE S" Any key: back" THEN KEY-BAR
+    GETKEY >UPPER [CHAR] S =  PIC-PATH COUNT PIC-TMP COMPARE 0= AND
+  WHILE KEEP-PICTURE REPEAT ;
+: SHOW-STREAM ( in url u -- )   \ a picture coming from in: fetched, then shown
+  SAFE-NAME  S" Fetching the picture..." NOTE-BAR
+  DUP SAVE-STREAM SWAP CLOSE-FILE DROP
+  ?DUP IF WEB-ERROR$ NOTE-BAR GETKEY DROP EXIT THEN
+  PIC-TMP PIC-PATH PLACE  PIC-VIEW ;
+: OPEN-PICTURE ( url u -- )
+  S" Fetching the picture..." NOTE-BAR
+  2DUP WEB-OPEN ?DUP IF NIP NIP NIP WEB-ERROR$ NOTE-BAR GETKEY DROP EXIT THEN
+  -ROT SHOW-STREAM ;
+
 : GO ( -- flag )   \ fetch NEXT-URL (sending POST-BODY if there is one), and make it the page
   NEXT-URL LS@ HTTP? 0= IF S" Only http and https addresses -- any key" NOTE-BAR GETKEY DROP FALSE EXIT THEN
   S" Fetching the page..." NOTE-BAR
   POST-BODY @ IF POST-BODY LS@ NEXT-URL LS@ WEB-POST ELSE NEXT-URL LS@ WEB-OPEN THEN
   ?DUP IF NIP WEB-ERROR$ NOTE-BAR GETKEY DROP FALSE EXIT THEN {: in :}
+  NEXT-URL LS@ PICTURE? IF in NEXT-URL LS@ SHOW-STREAM FALSE EXIT THEN   \ a picture, not a page
   PAGE-NEW W/O CREATE-FILE IF DROP in CLOSE-FILE DROP
     S" Could not write to the SD card -- any key" NOTE-BAR GETKEY DROP FALSE EXIT THEN TO WFILE
   NEXT-URL LS@ 2DUP PAGE-URL /ADDR LS!  BASE-URL /ADDR LS!
@@ -347,6 +434,7 @@ CREATE TNAME 16 ALLOT
     1 OF >R R@ FIELD-PROMPT 200 ASK-LONG
       IF LTEXT+ R@ CELLS L-VAL + !  R> SUBMIT TRUE ELSE 2DROP R> DROP FALSE THEN ENDOF
     2 OF SUBMIT TRUE ENDOF
+    3 OF CELLS L-URL + @ LTEXT@ 2DUP HTTP? IF OPEN-PICTURE ELSE 2DROP THEN FALSE ENDOF
     >R DROP FALSE R>
   ENDCASE ;
 : ASK-ADDRESS ( -- flag )   \ an address to go to; true if one was typed

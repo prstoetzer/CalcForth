@@ -303,6 +303,7 @@ static void w_bracket_compile(void) {
 
 /* ---------------- string literals ---------------- */
 static void compile_string(int tok, const char *s, cell n) {
+    if (n < 0) n = 0;
     comma(prim_xt[tok]);
     comma(n);
     for (cell i = 0; i < n; i++) ccomma((uint8_t)s[i]);

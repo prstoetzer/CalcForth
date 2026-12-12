@@ -13,6 +13,7 @@ cfunc_t cfunc_table[704];
 cfunc_t cfunc_table[960];
 #endif
 int cword_count;
+int cword_slots(void) { return (int)(sizeof cfunc_table / sizeof cfunc_table[0]); }
 
 int upcase(int c) { return (c >= 'a' && c <= 'z') ? c - 32 : c; }
 

@@ -20,6 +20,7 @@ void hal_bye(void) __attribute__((noreturn));
 void hal_fatal(const char *msg) __attribute__((noreturn));
 void hal_reboot(bool to_bootsel);
 const char *hal_platform_name(void);
+const char *hal_firmware_name(void);   /* this build's file in a release */
 void hal_delay_us(uint32_t us);
 void hal_beep(void);
 bool hal_interactive(void);            /* true if a human is typing */
@@ -28,6 +29,9 @@ bool hal_read_line(char *buf, cell max, cell *len); /* non-interactive input */
 /* ---- serial (UART / USB CDC on the Pico, stdout on host) ---- */
 void hal_serial_putc(int c);
 void hal_serial_flush(void);
+void hal_serial_raw(const uint8_t *p, int n); /* bytes to the console's links unchanged (CONSOLE-PORT) */
+void hal_port_mode(bool on);           /* CONSOLE-PORT opened or closed */
+void hal_port_wait(void);              /* a moment's pause while it waits for a byte */
 extern bool serial_echo;               /* mirror console output to serial */
 extern bool serial_raw;                /* ... byte for byte, without CR LF or UTF-8 (TERMINAL-MODE) */
 
@@ -126,6 +130,8 @@ const char *fs_label(void);
 /* ---- time of day (local time and time zones are in clock.c) ---- */
 int64_t hal_utc_us(void);               /* unix time, microseconds */
 void hal_set_utc_us(int64_t us);        /* set the clock */
+int  hal_usb_drive(bool on);            /* the SD card as a USB drive, or not: 0 or an ior */
+int  hal_usb_drive_state(void);         /* 0 not, 1 shown, 2 the computer has it, 3 ejected */
 bool hal_time_valid(void);              /* has the clock been set? */
 int  hal_tz_default(int64_t utc);       /* offset before TIMEZONE or TZ, seconds east of UTC */
 void hal_tz_changed(void);              /* TIMEZONE or TZ changed: keep it across REBOOT */
@@ -141,6 +147,11 @@ typedef struct stream_ops {
     int (*write)(void *h, const void *buf, uint32_t n);
     int (*flush)(void *h);
     int (*close)(void *h);
+    /* optional (NULL: not offered): how long read waits for its first byte,
+     * 0 for ever; and how many bytes can be read without waiting, -1 once the
+     * stream has ended and all has been read */
+    int (*timeout)(void *h, uint32_t ms);
+    int (*available)(void *h);
 } stream_ops_t;
 int file_open_stream(const stream_ops_t *ops, void *h, cell *fid);
 void *file_stream(cell fid, const stream_ops_t *ops); /* h, or NULL if fid is something else */
@@ -154,6 +165,8 @@ extern int (*url_open_hook)(const char *url, cell *fid);
 void io_init(void);
 void io_key_push(int code);            /* decoded key code (+ modifier bits) */
 void io_serial_rx(int byte);           /* raw serial byte (ANSI decoded); waits while the key queue is full */
+int  io_port_open(cell *fid);          /* CONSOLE-PORT */
+extern bool port_mode;
 int  io_serial_room(void);             /* bytes io_serial_rx can still take without dropping any */
 bool io_key_avail(void);
 int  io_key_get(void);                 /* -1 if none */

@@ -281,6 +281,30 @@ int file_read(cell fid, void *dst, cell n, cell *gotp) {
     return 0;
 }
 
+/* READ-TIMEOUT ( ms fileid -- ) how long reading a stream waits (UARTs,
+ * sockets, Bluetooth, SSH, the console port); a file on the card never waits */
+static void w_read_timeout(void) {
+    fslot_t *s = slot(pop());
+    cell ms = pop();
+    if (!s) forth_throw(ERR_READ_FILE);
+    if (s->ops && s->ops->timeout) s->ops->timeout(s->h, ms < 0 ? 0 : (uint32_t)ms);
+}
+
+/* READ-AVAILABLE ( fileid -- n ) bytes that can be read now without
+ * waiting; -1 once a stream has ended and all of it has been read */
+static void w_read_available(void) {
+    fslot_t *s = slot(pop());
+    if (!s) forth_throw(ERR_READ_FILE);
+    cell buffered = s->rlen > s->rpos ? (cell)(s->rlen - s->rpos) : 0;
+    if (!s->ops) {
+        uint64_t size = fs_size(s->h), at = fs_tell(s->h);
+        push(buffered + (cell)(size > at ? size - at : 0));
+        return;
+    }
+    int a = s->ops->available ? s->ops->available(s->h) : 0;
+    push(a < 0 && !buffered ? -1 : buffered + (a > 0 ? a : 0));
+}
+
 static void w_read_file(void) {
     cell fid = pop();
     cell n = pop();
@@ -715,6 +739,50 @@ static void w_rmdir(void) {
     if (fs_rmdir(path)) fail_path(ERR_FILE_IO, path);
 }
 
+/* MAKE-DIR ( c-addr u -- ior ) and DELETE-DIR ( c-addr u -- ior ): MKDIR
+ * and RMDIR for programs. Making a directory that is there already is no
+ * error; nor is making one whose parents are missing: they are made too. */
+static void w_make_dir(void) {
+    cell n = pop();
+    const char *s = (const char *)pop();
+    if (!fs_ready()) {
+        push(ERR_NO_MEDIA);
+        return;
+    }
+    char path[260];
+    if (n < 0) n = 0;
+    if (n > 259) n = 259;
+    memcpy(path, s, (size_t)n);
+    path[n] = 0;
+    while (n > 1 && path[n - 1] == '/') path[--n] = 0;
+    fs_stat_t st;
+    for (cell i = 1; i <= n; i++) {
+        if (i < n && path[i] != '/') continue;
+        char c = path[i];
+        path[i] = 0;
+        if (fs_stat(path, &st) || !st.exists) {
+            if (fs_mkdir(path)) {
+                push(ERR_FILE_IO);
+                return;
+            }
+        } else if (!st.is_dir) {
+            push(ERR_FILE_IO);
+            return;
+        }
+        path[i] = c;
+    }
+    push(0);
+}
+static void w_delete_dir(void) {
+    cell n = pop();
+    const char *s = (const char *)pop();
+    if (!fs_ready()) {
+        push(ERR_NO_MEDIA);
+        return;
+    }
+    push(fs_rmdir(cstr_tmp(s, n)) ? ERR_FILE_IO : 0);
+}
+
 static void w_rm(void) {
     const char *path = parse_path(NULL);
     if (!path) forth_throw(ERR_ZERO_NAME);
@@ -981,6 +1049,8 @@ const cword_t file_words[] = {
     {"CREATE-FILE", w_create_file, 0},
     {"CLOSE-FILE", w_close_file, 0},
     {"READ-FILE", w_read_file, 0},
+    {"READ-TIMEOUT", w_read_timeout, 0},
+    {"READ-AVAILABLE", w_read_available, 0},
     {"READ-LINE", w_read_line, 0},
     {"WRITE-FILE", w_write_file, 0},
     {"WRITE-LINE", w_write_line, 0},
@@ -1006,6 +1076,8 @@ const cword_t file_words[] = {
     {"CD", w_cd, 0},
     {"PWD", w_pwd, 0},
     {"MKDIR", w_mkdir, 0},
+    {"MAKE-DIR", w_make_dir, 0},
+    {"DELETE-DIR", w_delete_dir, 0},
     {"RMDIR", w_rmdir, 0},
     {"RM", w_rm, 0},
     {"MV", w_mv, 0},

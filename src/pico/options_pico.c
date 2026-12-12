@@ -32,6 +32,7 @@
 #include "forth.h"
 #include "hal.h"
 #include "options.h"
+#include "picocalc.h"
 
 #if PICO_RP2350
 #include "hardware/structs/qmi.h"
@@ -64,23 +65,26 @@ uintptr_t pico_options_addr(void) { return opt_addr(); } /* bt.c keeps pairings 
 
 /* erase the sector and write its first page */
 static int flash_put(uintptr_t addr, const uint8_t *page) {
+    audio_core1_park(true); /* the mixer's core runs from flash too */
+    int r = 0;
 #if PICO_RP2350
     cflash_flags_t erase = {(CFLASH_OP_VALUE_ERASE << CFLASH_OP_LSB) | (CFLASH_SECLEVEL_VALUE_SECURE << CFLASH_SECLEVEL_LSB) |
                             (CFLASH_ASPACE_VALUE_RUNTIME << CFLASH_ASPACE_LSB)};
     cflash_flags_t program = {(CFLASH_OP_VALUE_PROGRAM << CFLASH_OP_LSB) | (CFLASH_SECLEVEL_VALUE_SECURE << CFLASH_SECLEVEL_LSB) |
                               (CFLASH_ASPACE_VALUE_RUNTIME << CFLASH_ASPACE_LSB)};
-    int r = rom_flash_op(erase, addr, FLASH_SECTOR_SIZE, NULL);
+    r = rom_flash_op(erase, addr, FLASH_SECTOR_SIZE, NULL);
     if (!r) r = rom_flash_op(program, addr, FLASH_PAGE_SIZE, (uint8_t *)page);
-    return r ? ERR_WRITE_FILE : 0;
+    r = r ? ERR_WRITE_FILE : 0;
 #else
-    /* nothing may run from flash while it is written: no interrupts (the
-     * sound stops for a moment), and CalcForth uses only one core */
+    /* nothing may run from flash while it is written: no interrupts here,
+     * and core 1 parked (the sound stops for a moment) */
     uint32_t irq = save_and_disable_interrupts();
     flash_range_erase(addr - XIP_BASE, FLASH_SECTOR_SIZE);
     flash_range_program(addr - XIP_BASE, page, FLASH_PAGE_SIZE);
     restore_interrupts(irq);
-    return 0;
 #endif
+    audio_core1_park(false);
+    return r;
 }
 
 bool hal_options_read(void *buf, size_t n) {

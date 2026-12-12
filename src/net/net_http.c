@@ -200,19 +200,68 @@ static int body_close(void *h) {
     return 0;
 }
 
-static const stream_ops_t http_ops = {body_read, body_write, NULL, body_close};
+static int body_timeout(void *h, uint32_t ms) {
+    net_set_timeout(((http_t *)h)->s, ms);
+    return 0;
+}
+
+static const stream_ops_t http_ops = {body_read, body_write, NULL, body_close, body_timeout, NULL};
 
 /* ---------------- requests ---------------- */
 
 static char redirect_to[MAX_URL];
 
+/* header lines added with HTTP-HEADER for the next request only */
+static char extra[640];
+static int64_t last_length = -1;
+static char last_type[64];   /* the last response's Content-Type, without parameters */
+
+int http_add_header(const char *h, int n) {
+    size_t used = strlen(extra);
+    if (n <= 0) return 0;
+    if (used + (size_t)n + 3 > sizeof extra || memchr(h, '\n', (size_t)n) || memchr(h, '\r', (size_t)n))
+        return ERR_HTTP;
+    memcpy(extra + used, h, (size_t)n);
+    memcpy(extra + used + n, "\r\n", 3);
+    return 0;
+}
+
+int64_t http_last_length(void) { return last_length; }
+const char *http_last_type(void) { return last_type; }
+
+/* a redirect to another host must not carry credentials there */
+static void drop_credentials(void) {
+    char *p = extra;
+    while (*p) {
+        char *e = strstr(p, "\r\n");
+        size_t len = e ? (size_t)(e - p) + 2 : strlen(p);
+        if (!strncasecmp(p, "Authorization:", 14) || !strncasecmp(p, "Cookie:", 7) ||
+            !strncasecmp(p, "Proxy-Authorization:", 20))
+            memmove(p, p + len, strlen(p + len) + 1);
+        else
+            p += len;
+    }
+}
+
+static int http_open_hops(const char *method, const char *url, const void *body, uint32_t blen, const char *ctype,
+                          cell *fid, int *status);
+
 int http_open(const char *method, const char *url, const void *body, uint32_t blen, const char *ctype,
               cell *fid, int *status) {
-    static char cur[MAX_URL];
-    snprintf(cur, sizeof cur, "%s", url);
     *fid = 0;
     *status = 0;
     last_status = 0;
+    last_length = -1;
+    last_type[0] = 0;
+    int r0 = http_open_hops(method, url, body, blen, ctype, fid, status);
+    extra[0] = 0;   /* the added headers were for this request only */
+    return r0;
+}
+
+static int http_open_hops(const char *method, const char *url, const void *body, uint32_t blen, const char *ctype,
+                          cell *fid, int *status) {
+    static char cur[MAX_URL];
+    snprintf(cur, sizeof cur, "%s", url);
     for (int hops = 0; hops < 6; hops++) {
         static url_t u;
         int r = parse_url(cur, &u);
@@ -222,19 +271,22 @@ int http_open(const char *method, const char *url, const void *body, uint32_t bl
         if (r) return r;
         net_set_timeout(s, HTTP_TIMEOUT_MS);
 
-        static char req[MAX_URL + 400]; /* static: TLS handshakes need the stack */
+        static char req[MAX_URL + 400 + sizeof extra]; /* static: TLS handshakes need the stack */
         char hh[140];
         host_header(&u, hh, sizeof hh);
-        int n = snprintf(req, sizeof req,
+        /* each part is added only while the last fitted, so nothing can run off the end */
+        size_t room = sizeof req;
+        int n = snprintf(req, room,
                          "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: CalcForth/" CALCFORTH_VERSION
                          " (PicoCalc)\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
                          method, u.path, hh);
-        if (body)
-            n += snprintf(req + n, sizeof req - (size_t)n, "Content-Type: %s\r\nContent-Length: %lu\r\n",
+        if (body && n >= 0 && (size_t)n < room)
+            n += snprintf(req + n, room - (size_t)n, "Content-Type: %s\r\nContent-Length: %lu\r\n",
                           ctype && *ctype ? ctype : "application/octet-stream", (unsigned long)blen);
-        n += snprintf(req + n, sizeof req - (size_t)n, "\r\n");
-        if (n >= (int)sizeof req) {
+        if (n >= 0 && (size_t)n < room) n += snprintf(req + n, room - (size_t)n, "%s\r\n", extra);
+        if (n < 0 || (size_t)n >= room) {
             net_close(s);
+            extra[0] = 0;
             return ERR_HTTP;
         }
         r = net_write(s, req, (uint32_t)n);
@@ -261,6 +313,7 @@ int http_open(const char *method, const char *url, const void *body, uint32_t bl
             code = atoi(sp + 1);
             chunked = have_len = false;
             len = 0;
+            last_type[0] = 0;
             while ((r = read_line(s, line, sizeof line)) > 0) {
                 if (!strncasecmp(line, "Content-Length:", 15)) {
                     len = strtoull(line + 15, NULL, 10);
@@ -268,6 +321,15 @@ int http_open(const char *method, const char *url, const void *body, uint32_t bl
                 } else if (!strncasecmp(line, "Transfer-Encoding:", 18)) {
                     for (char *c = line + 18; *c; c++)
                         if (!strncasecmp(c, "chunked", 7)) chunked = true;
+                } else if (!strncasecmp(line, "Content-Type:", 13)) {
+                    char *v = line + 13;
+                    while (*v == ' ' || *v == '\t') v++;
+                    size_t k = 0;
+                    while (v[k] && v[k] != ';' && v[k] != ' ' && k < sizeof last_type - 1) {
+                        last_type[k] = (char)(v[k] >= 'A' && v[k] <= 'Z' ? v[k] + 32 : v[k]);
+                        k++;
+                    }
+                    last_type[k] = 0;
                 } else if (!strncasecmp(line, "Location:", 9)) {
                     char *v = line + 9;
                     while (*v == ' ' || *v == '\t') v++;
@@ -286,6 +348,8 @@ int http_open(const char *method, const char *url, const void *body, uint32_t bl
             static char next[MAX_URL];
             resolve_location(&u, redirect_to, next, sizeof next);
             snprintf(cur, sizeof cur, "%s", next);
+            static url_t to;
+            if (parse_url(cur, &to) || strcasecmp(to.host, u.host)) drop_credentials();
             if (code == 303 || ((code == 301 || code == 302) && strcmp(method, "GET") && strcmp(method, "HEAD"))) {
                 method = "GET";
                 body = NULL;
@@ -294,6 +358,8 @@ int http_open(const char *method, const char *url, const void *body, uint32_t bl
             continue;
         }
 
+        extra[0] = 0;
+        last_length = have_len && !chunked ? (int64_t)len : -1;
         http_t *t = NULL;
         for (int i = 0; i < NHTTP; i++)
             if (!streams[i].used) t = &streams[i];

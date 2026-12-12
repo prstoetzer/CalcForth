@@ -1,0 +1,568 @@
+\ tutor.txt -- the Forth Tutor's lessons (apps/tools/tutor.fs).
+\ ## starts a lesson and # a page. On a page: text; lines of
+\ code, indented four spaces; "? " lines, a task; "@ " its check
+\ (S n...: the stack is n...; R code | n...: running the code
+\ leaves n...; E code: the stack is what the code leaves; F
+\ code | r: it leaves the float r, or with no code the float
+\ stack is r; D name: the word is there); "! " a hint; "!! " the
+\ answer, which must work on a fresh page by itself. Lines are
+\ kept to 52 characters, for the screen. Lines starting \ are
+\ notes.
+
+## Welcome to Forth
+# The tutor
+Forth is a language you talk to one word at a time.
+This tutor shows you how. Each page explains a
+little, shows an example, and gives you a prompt (>)
+where you type Forth yourself and see what it does.
+At the prompt, on a line of its own:
+    Enter     the next page
+    <         the page before
+    ?         a hint (a second ? shows an answer)
+    =         this page again
+    #         the list of lessons, and Esc to leave
+Your place is kept, so you can stop at any time.
+# Numbers and the stack
+Type a number and press Enter: Forth puts it on the
+stack, a pile of numbers that words take from and
+leave on. Under each line you type, the tutor shows
+the stack, bottom first: the last number is on top.
+    3 4 5
+The word . (a full stop, said "dot") takes the top
+number off and prints it.
+    3 4 5 . . .
+prints 5 4 3: the top first.
+? Put the numbers 10, 20 and 30 on the stack.
+@ S 10 20 30
+! Type the three numbers with spaces between them.
+!! 10 20 30
+# Words and spaces
+Forth splits what you type at spaces. Each piece is
+a word to run, or else a number. So 3 4+ will not
+do: "4+" is one piece, and no word has that name.
+    3 4 + .
+Upper and lower case are the same: dup is DUP. A
+word Forth does not know gives an error, and Forth
+carries on. Errors leave the stack as it was.
+? Add 25 and 17 with +, leaving the answer.
+@ S 42
+!! 25 17 +
+
+## Arithmetic
+# Postfix
+Arithmetic words take their numbers from the stack
+and leave the answer there. The numbers come first
+and the word last, as on an RPN calculator.
+    7 3 -      \ 4: 7 take away 3
+    7 3 *      \ 21
+    20 4 /     \ 5
+Everything after a backslash is a comment.
+? Work out (8 + 2) * 5, leaving 50.
+@ S 50
+! Add first, then multiply: 8 2 + and then 5 *
+!! 8 2 + 5 *
+# Division and remainders
+/ gives a whole number, MOD the remainder, and /MOD
+both (the remainder under the quotient). With
+negative numbers CalcForth rounds toward zero.
+    17 5 /      \ 3
+    17 5 MOD    \ 2
+    17 5 /MOD   \ 2 3
+? Leave the remainder of 100 divided by 7.
+@ S 2
+!! 100 7 MOD
+# More arithmetic
+    5 NEGATE    \ -5
+    -9 ABS      \ 9
+    3 8 MIN     \ 3
+    3 8 MAX     \ 8
+    10 1+       \ 11; 1- takes one away
+    6 2*        \ 12; 2/ halves
+Numbers are whole numbers of 32 bits on the
+PicoCalc: from -2147483648 to 2147483647.
+? Leave the larger of 1234 and 4321, with MAX.
+@ S 4321
+!! 1234 4321 MAX
+
+## Arranging the stack
+# DUP, DROP and SWAP
+These words arrange the stack. A stack comment says
+what a word takes and leaves: ( before -- after ).
+    DUP   ( n -- n n )      a copy of the top
+    DROP  ( n -- )          throw the top away
+    SWAP  ( a b -- b a )    the top two swapped
+    5 DUP *                 \ 25: 5 squared
+? Square 12 with DUP and *.
+@ S 144
+!! 12 DUP *
+# OVER, ROT and their kin
+    OVER  ( a b -- a b a )
+    ROT   ( a b c -- b c a )   the third to the top
+    NIP   ( a b -- b )
+    TUCK  ( a b -- b a b )
+    2DUP  ( a b -- a b a b )
+    2DROP ( a b -- )
+Try each on a few numbers, watching the stack.
+? Start from 1 2 3 and make 2 3 1 with one word.
+@ S 2 3 1
+! It brings the third number to the top.
+!! 1 2 3 ROT
+# Practice
+.S prints the stack without changing it; the tutor
+does that for you after each line.
+? Start from 4 9 and leave 4 9 4 9, with one word.
+@ S 4 9 4 9
+!! 4 9 2DUP
+
+## Making new words
+# Colon definitions
+: starts a new word and ; ends it. Between them go
+the words it runs. The new word works as any other.
+    : SQUARE ( n -- n*n )  DUP * ;
+    7 SQUARE .     \ 49
+The ( ... ) is a comment: here, the stack comment.
+? Define CUBE ( n -- n*n*n ): 3 CUBE gives 27.
+@ R 3 CUBE | 27
+! : CUBE  DUP DUP * * ;
+!! : CUBE ( n -- n*n*n ) DUP DUP * * ;
+# Words that use words
+A word can use any word made before it.
+    : SQUARE  DUP * ;
+    : SUMSQ ( a b -- a*a+b*b )
+      SQUARE SWAP SQUARE + ;
+    3 4 SUMSQ .    \ 25
+A definition can go over several lines. Defining a
+word again makes a new one; words made before it
+keep the old one.
+? Define DOUBLE ( n -- 2n ): 21 DOUBLE gives 42.
+@ R 21 DOUBLE | 42
+!! : DOUBLE  2 * ;
+# Looking at words
+SEE shows how a word is made; WORDS lists every word
+(a long list: Brk, Shift and Esc, stops it).
+APROPOS finds words with some text in their names.
+    SEE SQUARE
+    APROPOS SWAP
+? Define TRIPLE ( n -- 3n ): 5 TRIPLE gives 15.
+@ R 5 TRIPLE | 15
+!! : TRIPLE  3 * ;
+
+## Making decisions
+# True and false
+A comparison leaves a flag: true is -1 (every bit
+set) and false is 0.
+    3 4 <      \ -1, true
+    3 4 >      \ 0, false
+    5 5 =      \ -1
+    0 0=       \ -1: 0= is true for zero
+? Test whether 10 is greater than 7.
+@ S -1
+!! 10 7 >
+# IF ... ELSE ... THEN
+In a definition, IF takes a flag and runs the words
+up to THEN only if it is true. Words between ELSE
+and THEN run if it is false. ." prints text.
+    : SIGN? ( n -- )
+      0< IF ." negative" ELSE ." not" THEN ;
+    -5 SIGN?
+? Define ABS2 ( n -- |n| ) with IF, NEGATE and THEN.
+@ R -7 ABS2 3 ABS2 | 7 3
+! : ABS2  DUP 0< IF ... THEN ;
+!! : ABS2  DUP 0< IF NEGATE THEN ;
+# CASE
+CASE chooses among several values:
+    : DAY ( n -- )
+      CASE 0 OF ." Sunday" ENDOF
+           6 OF ." Saturday" ENDOF
+           ." a weekday"
+      ENDCASE ;
+    3 DAY
+? Define EVEN? ( n -- flag ): true for even numbers.
+@ R 4 EVEN? 7 EVEN? | -1 0
+! Look at the remainder after dividing by 2.
+!! : EVEN?  2 MOD 0= ;
+
+## Loops
+# DO ... LOOP
+limit start DO ... LOOP counts from start up to one
+below limit; I is the count.
+    : COUNT-TO ( n -- )  1+ 1 DO I . LOOP ;
+    5 COUNT-TO     \ 1 2 3 4 5
+? Define SUM-TO ( n -- sum ), adding 1 to n:
+? 10 SUM-TO gives 55.
+@ R 10 SUM-TO 1 SUM-TO | 55 1
+! Put 0 under n first, and add I each time round.
+!! : SUM-TO  0 SWAP 1+ 1 DO I + LOOP ;
+# Steps, ?DO and LEAVE
+n +LOOP adds n each time instead of 1. ?DO does not
+go round at all when the start is the limit. LEAVE
+leaves a loop early.
+    : EVENS ( -- )  11 0 DO I . 2 +LOOP ;
+    EVENS          \ 0 2 4 6 8 10
+    : NONE  0 0 ?DO I . LOOP ;
+# BEGIN ... UNTIL and WHILE
+BEGIN ... flag UNTIL goes round until the flag is
+true. BEGIN ... flag WHILE ... REPEAT tests in the
+middle, and stops when the flag is false.
+    : HALVES ( n -- )
+      BEGIN DUP . 2/ DUP 0= UNTIL DROP ;
+    100 HALVES
+? Define DIGITS ( n -- count ) for n above 0:
+? 1234 DIGITS gives 4.
+@ R 1234 DIGITS 7 DIGITS | 4 1
+! Count the times you can divide by 10 until 0.
+!! : DIGITS  0 SWAP BEGIN SWAP 1+ SWAP 10 / DUP 0= UNTIL DROP ;
+
+## Keeping numbers
+# Variables
+VARIABLE makes a place for a number. Its name gives
+the place's address: ! stores there and @ fetches.
+    VARIABLE SCORE
+    10 SCORE !
+    SCORE @ .      \ 10
+    5 SCORE +!     \ add 5
+    SCORE ?        \ ? is @ and .
+? Make a variable TOTAL, store 99 in it, and fetch
+? it, leaving 99.
+@ S 99
+! VARIABLE TOTAL  then 99 TOTAL !  then TOTAL @
+!! VARIABLE TOTAL  99 TOTAL !  TOTAL @
+# Constants and values
+CONSTANT names a number that stays the same. VALUE
+names one that changes, with TO.
+    365 CONSTANT DAYS
+    DAYS .
+    0 VALUE LIVES
+    3 TO LIVES  LIVES .
+? Make a constant DOZEN of 12, then leave DOZEN 2 *.
+@ S 24
+!! 12 CONSTANT DOZEN  DOZEN 2 *
+
+## Memory
+# Cells and bytes
+Memory is a row of bytes, each with an address. A
+cell holds a number: 4 bytes on the PicoCalc.
+    1 CELLS .      \ 4
+    HERE .         \ where the next thing will go
+C@ and C! fetch and store a byte; @ and ! a cell.
+# CREATE and ,
+CREATE names a place in memory; , puts a number in
+the next cell; ALLOT keeps room for more.
+    CREATE SQ  0 , 1 , 4 , 9 , 16 ,
+    SQ 3 CELLS + @ .     \ 9
+? Make a table PRIMES of 2 3 5 7 with CREATE and ,
+? and then fetch its third number, 5.
+@ S 5
+! PRIMES 2 CELLS + @  fetches the third.
+!! CREATE PRIMES 2 , 3 , 5 , 7 ,  PRIMES 2 CELLS + @
+# An array
+    CREATE ARR  10 CELLS ALLOT
+    : ARR! ( n i -- )  CELLS ARR + ! ;
+    : ARR@ ( i -- n )  CELLS ARR + @ ;
+    42 3 ARR!  3 ARR@ .
+? Define CELL# ( i -- addr ) that gives the address
+? of cell i of a table TAB of 5 cells; then store 7
+? in cell 2 and fetch it.
+@ R 2 CELL# @ | 7
+! CREATE TAB 5 CELLS ALLOT  : CELL# CELLS TAB + ;
+!! CREATE TAB 5 CELLS ALLOT  : CELL# CELLS TAB + ;  7 2 CELL# !
+
+## Characters and text
+# Characters
+A character is a number, its code: CHAR A gives 65.
+EMIT prints the character with a code. In a
+definition [CHAR] A does what CHAR A does.
+    CHAR A .       \ 65
+    65 EMIT        \ A
+    : STARS ( n -- )  0 ?DO [CHAR] * EMIT LOOP ;
+    10 STARS
+? Leave the character code of the letter Z.
+@ S 90
+!! CHAR Z
+# Strings
+S" text" leaves a string as two numbers: where it
+is and how long. TYPE prints such a string.
+    S" Hello" TYPE
+    S" Hello" NIP .     \ 5, the length
+." text" prints text straight away.
+? Leave the length of the string "PicoCalc".
+@ S 8
+!! S" PicoCalc" NIP
+# Comparing and searching
+COMPARE gives 0 for the same string, and -1 or 1
+for one that comes before or after.
+    S" apple" S" apple" COMPARE .    \ 0
+    S" apple" S" pear" COMPARE .     \ -1
+SEARCH ( a u a2 u2 -- a3 u3 flag ) finds one string
+in another; /STRING leaves out the start of one.
+? Compare "abc" with "abd", leaving -1.
+@ S -1
+!! S" abc" S" abd" COMPARE
+
+## Numbers in other bases
+# HEX and DECIMAL
+BASE holds the base numbers are read and printed in.
+HEX sets 16 and DECIMAL sets 10 again. A $ before a
+number means hex, % binary and # decimal, whatever
+BASE is.
+    HEX FF . DECIMAL      \ FF
+    $FF .                 \ 255
+    %1010 .               \ 10
+? Leave the hex number 1F (31) on the stack.
+@ S 31
+! $1F is 31, in any base.
+!! $1F
+# Printing numbers your way
+<# starts a number's picture; # adds a digit, #S
+the rest, HOLD a character; #> ends it, leaving a
+string. They work on two-cell numbers: 0 makes one.
+    : .CENTS ( n -- )
+      0 <# # # [CHAR] . HOLD #S #> TYPE ;
+    1234 .CENTS          \ 12.34
+    7 3 .R               \ 7, in 3 places
+? Define .CENTS as above.
+@ D .CENTS
+!! : .CENTS  0 <# # # [CHAR] . HOLD #S #> TYPE ;
+
+## Locals
+# Named numbers in a word
+{: a b :} at the start of a definition takes the top
+two numbers and names them; a name gives its number.
+    : HYP2 {: a b :}  a a * b b * + ;
+    3 4 HYP2 .           \ 25
+Names after a | start at 0, and TO changes one.
+    : SPAN {: lo hi | n :}  hi lo - TO n  n ;
+? Define AREA ( w h -- w*h ) with locals:
+? 6 7 AREA gives 42.
+@ R 6 7 AREA | 42
+!! : AREA {: w h :}  w h * ;
+
+## Numbers with fractions
+# Floating point
+A number with an E, such as 1.5E0 (1.5 times 10 to
+the 0) or 2E3 (2000), is a floating-point number.
+They have a stack of their own, which the tutor
+shows too. Their words begin with F.
+    1.5E0 2E0 F* F.      \ 3.
+    2E0 FSQRT F.         \ 1.4142135623731
+    10 S>F 3 S>F F/ F.   \ 3.33333333333333
+S>F and F>S move between the stacks.
+? Leave the square root of 2 on the float stack.
+@ F | 1.41421356
+!! 2E0 FSQRT
+# Mathematics
+FSIN FCOS FTAN take radians; PI is pi. FEXP FLN
+F** FHYPOT FABS FROUND and many more are there.
+    PI 2E0 F/ FSIN F.    \ 1.
+    3E0 4E0 FHYPOT F.    \ 5.
+? Define DEG>RAD ( F: deg -- rad ): 180E0 DEG>RAD
+? gives pi.
+@ F 180E0 DEG>RAD | 3.14159265
+! Multiply by PI and divide by 180E0.
+!! : DEG>RAD  PI F* 180E0 F/ ;
+
+## When things go wrong
+# THROW and CATCH
+An error is a THROW of a number. CATCH runs a word
+and gives 0, or the number thrown, so a program can
+carry on after an error.
+    : DIVIDE ( a b -- q )
+      DUP 0= IF -10 THROW THEN / ;
+    7 0 ' DIVIDE CATCH .      \ -10
+' word gives a word's execution token, EXECUTE runs
+it, and ERROR$ says what an error number means.
+    -10 ERROR$ TYPE
+? Use ' and CATCH to run DIVIDE on 8 and 2,
+? leaving 4 and 0.
+@ S 4 0
+! 8 2 ' DIVIDE CATCH
+!! : DIVIDE  DUP 0= IF -10 THROW THEN / ;  8 2 ' DIVIDE CATCH
+
+## Words that make words
+# CREATE ... DOES>
+A word with CREATE in it makes new words. DOES>
+gives the new words what they do: they start with
+their own address on the stack.
+    : COUNTER ( -- )  CREATE 0 ,  DOES> 1 SWAP +! ;
+    COUNTER CLICKS
+    CLICKS CLICKS  ' CLICKS >BODY @ .   \ 2
+? Define a word CONST that makes constants, as
+? CONSTANT does: 7 CONST SEVEN, then SEVEN gives 7.
+@ R SEVEN | 7
+! CREATE , and DOES> @
+!! : CONST  CREATE , DOES> @ ;  7 CONST SEVEN
+# DEFER and IS
+DEFER makes a word whose action is chosen later,
+with IS. A program can change what it does.
+    DEFER GREET
+    :NONAME ." hello" ; IS GREET
+    GREET
+? Make a deferred word SHOW, and make it do . (dot).
+@ R ' SHOW DEFER@ ' . = | -1
+! DEFER SHOW  then ' . IS SHOW
+!! DEFER SHOW  ' . IS SHOW
+
+## Files
+# Files on the SD card
+LS lists the folder you are in, CD changes it, and
+MKDIR makes one. CAT shows a file.
+    LS
+    PWD
+Programs read and write files through file ids:
+    S" note.txt" W/O CREATE-FILE THROW VALUE F
+    S" Hello from the tutor" F WRITE-LINE THROW
+    F CLOSE-FILE THROW
+    CAT note.txt
+? Make an empty file hello.txt: create it and close
+? it, leaving the stack empty.
+@ R S" hello.txt" FILE-EXISTS? | -1
+! CREATE-FILE THROW leaves the file id: close it.
+!! S" hello.txt" W/O CREATE-FILE THROW CLOSE-FILE THROW
+# Reading lines
+    CREATE LN 80 ALLOT
+    S" note.txt" R/O OPEN-FILE THROW TO F
+    LN 80 F READ-LINE THROW . .   \ -1 20
+    LN 20 TYPE  F CLOSE-FILE THROW
+READ-LINE leaves the length, a flag (false at the
+end) and an error number. INCLUDE file.fs reads a
+file of Forth as if you typed it.
+? Delete hello.txt with DELETE-FILE, leaving 0: no
+? error.
+@ S 0
+!! S" hello.txt" DELETE-FILE
+
+## The PicoCalc's screen
+# Drawing
+The screen is 320 by 320 pixels, 0 0 at the top
+left. COLOR chooses the colour, and words draw.
+    PAGE CURSOR-OFF
+    NAVY FILL-SCREEN
+    YELLOW COLOR 160 160 50 FILL-CIRCLE
+    WHITE COLOR 20 300 S" Hello" GTEXT
+    CURSOR-ON
+LINE RECT FILL-RECT CIRCLE ELLIPSE TRIANGLE PLOT and
+FLOOD draw too; RGB ( r g b -- colour ) makes any
+colour. PAGE clears the screen again.
+? Leave the colour RGB makes from 255 0 0 (bright
+? red), with RGB.
+@ E 255 0 0 RGB
+!! 255 0 0 RGB
+# Text where you want it
+AT-XY ( col row -- ) moves the cursor; INK and PAPER
+choose the text's colours from 16 (0 to 15).
+    PAGE 10 5 AT-XY 14 INK ." over here" 15 INK
+KEY waits for a key; INKEY gives one if it is
+there, or 0. The K- words name the special keys.
+    KEY .
+? Leave the key code of the Esc key, with K-ESC.
+@ S 27
+!! K-ESC
+
+## Sound
+# Beeps and tunes
+TONE ( freq ms -- ) plays a note and waits. PLAY
+plays a tune written as in BASIC, while you go on.
+    440 300 TONE
+    S" T120 O4 L8 CDEFGAB>C" PLAY
+NOTE-ON ( note velocity instrument -- voice ) plays
+a note on an instrument: 60 is middle C, 0 a piano.
+    60 100 0 NOTE-ON  1000 MS NOTE-OFF
+VOLUME ( 0-100 -- ) sets how loud.
+? Set the volume to 50 with VOLUME, and leave what
+? VOLUME@ gives, 50.
+@ S 50
+!! 50 VOLUME VOLUME@
+# Time
+MS ( n -- ) waits n milliseconds; TICKS gives the
+milliseconds since the PicoCalc started; .TIME
+prints the date and time.
+    TICKS 500 MS TICKS SWAP - .
+    .TIME
+? Leave TIME&DATE's year alone: the top of its six.
+@ E TIME&DATE NIP NIP NIP NIP NIP
+! NIP throws away the number under the top.
+!! TIME&DATE NIP NIP NIP NIP NIP
+
+## Programs on the PicoCalc
+# Keeping a program
+The editor: EDIT myprog.fs opens a file to write in.
+INCLUDE myprog.fs loads it. A file can load others
+with REQUIRE, which loads each only once.
+MARKER makes a word that forgets everything made
+after it: handy while trying things.
+    MARKER -TRY
+    : TEMP 42 ;
+    -TRY
+autoexec.fs, on the card, runs at each start.
+? Make a marker -GONE, define FOO after it, then run
+? -GONE; FOO is forgotten. Leave 1.
+@ S 1
+!! MARKER -GONE  : FOO 2 ;  -GONE 1
+# The apps library
+The programs in the menu are Forth too, in /forth/
+apps; apps/lib holds the libraries they share. Your
+programs can use them:
+    REQUIRE apps/lib/util.fs
+    3 N>$ TYPE
+The manual (docs/MANUAL.md) and the book,
+Programming the PicoCalc in Forth, go further.
+? Leave the number of bits in a cell (32 on the
+? PicoCalc), from 1 CELLS.
+@ E 1 CELLS 8 *
+!! 1 CELLS 8 *
+# Jobs in the background
+EVERY runs a word again and again, every so many
+milliseconds, while CalcForth waits for keys or in
+MS; AFTER runs it once. Both give the job's number,
+for STOP-JOB. A job must be quick, and leave the
+stack as it found it.
+    VARIABLE N  : TICK 1 N +! ;
+    ' TICK 100 EVERY .   500 MS  N @ .
+    STOP-JOBS
+JOBS lists the jobs, and JOB? tells of one.
+? Start ' BEEP 60000 AFTER, stop it at once with
+? STOP-JOB, and leave what JOB? then says of it (0
+? for no job).
+@ S 0
+!! ' BEEP 60000 AFTER DUP STOP-JOB JOB?
+
+## The hardware
+# Pins
+The side header J703 has free pins: GP2 to GP5, GP21
+and GP28. .PINS lists every pin and its use.
+    .PINS
+    25 PIN-OUTPUT  1 25 PIN!   \ the LED, on a Pico
+PIN@ reads a pin, and ADC reads analogue input 2
+(GP28); ADC-CAPTURE fills a buffer from it by DMA,
+as the Scope in Tools does. PWM, I2C, SPI and UARTs
+have words of their own, in the manual's section 13.
+USB-DRIVE lends the SD card to a computer on the
+Pico's own USB port.
+? Leave the battery level, with BATTERY (it is -1
+? when the battery cannot be read).
+@ E BATTERY
+!! BATTERY
+# The network
+A Pico 2 W joins Wi-Fi with WIFI-SETUP, once; then
+it fetches pages and files and talks to servers.
+    WIFI-SETUP
+    S" https://example.com/" WGET
+    .WIFI
+The Internet menu's programs, Share files and SFTP,
+use these words. Section 12 of the manual has them.
+? Leave 1 CELLS (4 on the PicoCalc) to end the
+? course.
+@ E 1 CELLS
+!! 1 CELLS
+
+## Where next
+# Well done
+You have seen the heart of Forth: the stack, words
+and definitions, decisions and loops, memory,
+strings, numbers, errors, files, and the PicoCalc's
+own words. From here:
+    HELP          a page of help at the prompt
+    WORDS         every word there is
+    SEE word      how a word is made
+The book, Programming the PicoCalc in Forth, is in
+the Media menu's books, and in docs/book. Have fun.

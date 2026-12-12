@@ -16,6 +16,7 @@
 
 static FATFS fatfs;
 static bool mounted;
+static bool lent; /* the card is the computer's, as a USB drive: not mounted here meanwhile */
 static FIL fils[NFIL];
 static bool fil_used[NFIL];
 static DIR dirs[NDIR];
@@ -35,7 +36,7 @@ int fs_mount(bool m) {
         return 0;
     }
     if (mounted) return 0;
-    if (!sd_present()) return ERR_NO_MEDIA;
+    if (lent || !sd_present()) return ERR_NO_MEDIA;
     if (f_mount(&fatfs, "", 1) != FR_OK) return ERR_NO_MEDIA;
     mounted = true;
     label[0] = 0;
@@ -50,6 +51,18 @@ bool fs_ready(void) {
 }
 
 const char *fs_label(void) { return label; }
+
+/* USB-DRIVE: the card goes to the computer (unmounted here, and kept so),
+ * or comes back */
+void fs_lend(bool to_usb) {
+    if (to_usb) {
+        fs_mount(false);
+        lent = true;
+    } else {
+        lent = false;
+        fs_mount(true);
+    }
+}
 
 static int map_err(FRESULT r, int dflt) {
     switch (r) {

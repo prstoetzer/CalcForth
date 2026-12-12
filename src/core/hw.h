@@ -102,5 +102,11 @@ bool hw_watchdog_reset(void); /* did the watchdog restart the PicoCalc? */
 int hw_psram_off(void);
 void hw_lcd_command(uint8_t cmd, const uint8_t *data, int n);
 int hw_kbd_reg(int reg, int value); /* value < 0 reads; the answer, or -1 */
+/* ADC-CAPTURE: n samples of an ADC channel (0-3: GP26-29, 4: the temperature)
+ * at rate a second, 12 bits each in 16, by DMA; 0 or an ior */
+int hw_adc_capture(uint16_t *buf, uint32_t n, int ch, uint32_t rate);
+int hw_bios_type(void);             /* 0 ClockworkPi's keyboard BIOS, 0xCA JackCarterSmith's, -1 none */
+bool hw_bios_clock(int64_t *utc);   /* the custom BIOS's clock, UTC seconds; false if none */
+int hw_bios_clock_set(int64_t utc); /* 0, or an ior */
 void hw_idle(void);                 /* a moment's rest while a word waits */
 #endif

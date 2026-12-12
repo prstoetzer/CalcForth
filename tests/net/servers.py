@@ -3,10 +3,12 @@
 the cf0 TAP link (10.77.0.1).  DNS answers test.lan and pool.ntp.org with
 10.77.0.1; NTP, HTTP (8080), HTTPS (8443 RSA, 8444 ECDSA), a TCP line echo
 (7007) and a UDP echo (7008) run in threads until killed."""
-import os, socket, ssl, struct, threading, time, http.server, socketserver, sys
+import base64, json, os, socket, ssl, struct, threading, time, http.server, socketserver, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-NAMES = {b"test.lan": "10.77.0.1", b"pool.ntp.org": "10.77.0.1", b"time.test": "10.77.0.1", b"api.open-meteo.com": "10.77.0.1"}
+NAMES = {b"test.lan": "10.77.0.1", b"pool.ntp.org": "10.77.0.1", b"time.test": "10.77.0.1", b"api.open-meteo.com": "10.77.0.1",
+         b"assets.test": "10.77.0.1"}
+RELEASE = os.path.join(HERE, "release")   # files for the updater's checks (update_net.py makes them)
 
 
 def dns():
@@ -143,10 +145,69 @@ class H(http.server.BaseHTTPRequestHandler):
                     b'"current":{"time":"2026-12-09T02:00","interval":900,"temperature_2m":-3.4,'
                     b'"relative_humidity_2m":87,"wind_speed_10m":12.25,"weather_code":61}}')
             self.send(200, body, "application/json")
+        elif p.startswith("/release/latest/download/"):   # as GitHub does: to another host
+            name = p.rsplit("/", 1)[1]
+            self.send(302, b"", extra=[("Location", "https://assets.test:8443/assets/" + name)])
+        elif p.startswith("/assets/"):
+            self.asset(p.rsplit("/", 1)[1])
+        elif p.startswith("/cut/"):   # says the whole length, sends half, and hangs up
+            data = self.release_file(p.rsplit("/", 1)[1])
+            if data is None:
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data[:len(data) // 2])
+            self.wfile.flush()
+            self.close_connection = True
         elif p.startswith("/q?"):
             self.send(200, ("query was " + p[3:] + "\r\n").encode())
         else:
             self.send(404, b"not found\r\n")
+
+    def release_file(self, name):
+        path = os.path.join(RELEASE, os.path.basename(name))
+        if not os.path.isfile(path):
+            self.send(404, b"not found\r\n")
+            return None
+        with open(path, "rb") as f:
+            return f.read()
+
+    def asset(self, name):   # a release file, with HTTP ranges as GitHub's servers have
+        data = self.release_file(name)
+        if data is None:
+            return
+        rng = self.headers.get("Range")
+        if not rng:
+            self.send(200, data, "application/octet-stream")
+            return
+        print("RANGE %s %s" % (name, rng), flush=True)
+        start = int(rng.split("=", 1)[1].split("-", 1)[0])
+        if start >= len(data):
+            self.send(416, b"", extra=[("Content-Range", "bytes */%d" % len(data))])
+        else:
+            self.send(206, data[start:], "application/octet-stream",
+                      extra=[("Content-Range", "bytes %d-%d/%d" % (start, len(data) - 1, len(data)))])
+
+    def chat(self, body):
+        try:
+            req = json.loads(body)
+        except ValueError:
+            return self.send(400, b'{"error":{"message":"that is not JSON"}}', "application/json")
+        msgs = req.get("messages", [])
+        last = msgs[-1]["content"] if msgs else ""
+        print("CHAT", self.path, req.get("model"), len(msgs), repr(last[:40]), flush=True)
+        if self.path == "/api/chat":
+            reply = {"model": req.get("model"), "message": {"role": "assistant", "content": "Ollama heard: " + last},
+                     "done": True}
+            return self.send(200, json.dumps(reply).encode(), "application/json")
+        if self.headers.get("Authorization") != "Bearer sk-made-up":
+            return self.send(401, b'{"error":{"message":"Incorrect API key provided"}}', "application/json")
+        text = 'You said "%s".\nMessages: %d, caf\u00e9 \u2014 end' % (last, len(msgs))
+        reply = {"id": "made-up", "object": "chat.completion", "model": req.get("model"),
+                 "choices": [{"index": 0, "message": {"role": "assistant", "content": text},
+                              "finish_reason": "stop"}]}
+        self.send(200, json.dumps(reply).encode(), "application/json")
 
     def do_HEAD(self):
         self.send(200, b"")
@@ -154,8 +215,186 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(n)
+        if self.path in ("/v1/chat/completions", "/api/chat"):   # a made-up language model
+            return self.chat(body)
         reply = b"got %d bytes of %s: %s\r\n" % (n, self.headers.get("Content-Type", "?").encode(), body)
         self.send(201, reply)
+
+
+# ---------------------------------------------------------------- MQTT
+MQTT_CLIENTS = []   # [socket, [topic filters]]
+MQTT_LOCK = threading.Lock()
+
+
+def mqtt_match(flt, topic):
+    f, t = flt.split("/"), topic.split("/")
+    for i, part in enumerate(f):
+        if part == "#":
+            return True
+        if i >= len(t) or (part != "+" and part != t[i]):
+            return False
+    return len(f) == len(t)
+
+
+def mqtt_packet(first, body):
+    n, ln = len(body), b""
+    while True:
+        b = n & 127
+        n >>= 7
+        ln += bytes([b | (128 if n else 0)])
+        if not n:
+            return bytes([first]) + ln + body
+
+
+def mqtt_client(c):
+    """A broker for one client: MQTT 3.1.1, QoS 0, user n0call and the lab's password if a login is given."""
+    f = c.makefile("rb")
+    me = [c, []]
+
+    def read():
+        first = f.read(1)
+        if not first:
+            raise EOFError
+        n, sh = 0, 0
+        while True:
+            b = f.read(1)[0]
+            n |= (b & 127) << sh
+            sh += 7
+            if not b & 128:
+                break
+        return first[0], f.read(n)
+
+    try:
+        first, body = read()
+        assert first == 0x10 and body[2:6] == b"MQTT"
+        flags = body[7]
+        i = 10
+        cid_n = struct.unpack(">H", body[i:i + 2])[0]; cid = body[i + 2:i + 2 + cid_n]; i += 2 + cid_n
+        user = pw = None
+        if flags & 0x80:
+            un = struct.unpack(">H", body[i:i + 2])[0]; user = body[i + 2:i + 2 + un]; i += 2 + un
+        if flags & 0x40:
+            pn = struct.unpack(">H", body[i:i + 2])[0]; pw = body[i + 2:i + 2 + pn]; i += 2 + pn
+        code = 0 if user is None or (user, pw) == (b"n0call", b"made-up pw") else 4
+        print("MQTT connect", cid.decode(), "user", user, "code", code, flush=True)
+        c.sendall(mqtt_packet(0x20, bytes([0, code])))
+        if code:
+            return
+        with MQTT_LOCK:
+            MQTT_CLIENTS.append(me)
+        while True:
+            first, body = read()
+            kind = first & 0xF0
+            if kind == 0x30:   # PUBLISH: to everyone whose filter matches, at QoS 0
+                tn = struct.unpack(">H", body[:2])[0]
+                topic = body[2:2 + tn].decode()
+                msg = body[2 + tn:]
+                print("MQTT publish", topic, len(msg), "retain" if first & 1 else "", flush=True)
+                out = mqtt_packet(0x30, struct.pack(">H", tn) + topic.encode() + msg)
+                with MQTT_LOCK:
+                    for sock, filters in MQTT_CLIENTS:
+                        if any(mqtt_match(x, topic) for x in filters):
+                            try:
+                                sock.sendall(out)
+                            except OSError:
+                                pass
+            elif kind == 0x80:   # SUBSCRIBE
+                pid = body[:2]
+                tn = struct.unpack(">H", body[2:4])[0]
+                me[1].append(body[4:4 + tn].decode())
+                print("MQTT subscribe", me[1][-1], flush=True)
+                c.sendall(mqtt_packet(0x90, pid + b"\x00"))
+                if mqtt_match(me[1][-1], "lab/kept"):   # a retained message, as a broker keeps one
+                    c.sendall(mqtt_packet(0x31, struct.pack(">H", 8) + b"lab/kept" + b"kept for you"))
+            elif kind == 0xC0:
+                print("MQTT ping", flush=True)
+                c.sendall(bytes([0xD0, 0]))
+            elif kind == 0xE0:
+                print("MQTT disconnect", flush=True)
+                return
+    except (EOFError, OSError, IndexError, AssertionError) as e:
+        print("MQTT client gone", repr(e), flush=True)
+    finally:
+        with MQTT_LOCK:
+            if me in MQTT_CLIENTS:
+                MQTT_CLIENTS.remove(me)
+        c.close()
+
+
+def mqtt_broker():
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", 1883)); srv.listen(5)
+    while True:
+        c, _ = srv.accept()
+        threading.Thread(target=mqtt_client, args=(c,), daemon=True).start()
+
+
+# ---------------------------------------------------------------- SMTP
+def smtp_client(c, n):
+    """A mail server for one client: n0call and the lab's password; the message goes in mail-N.eml."""
+    f = c.makefile("rb")
+
+    def say(t):
+        c.sendall(t.encode() + b"\r\n")
+
+    def line():
+        l = f.readline()
+        if not l:
+            raise EOFError
+        return l.rstrip(b"\r\n")
+
+    try:
+        say("220 test.lan made-up mail server")
+        authed = False
+        while True:
+            cmd = line()
+            up = cmd.upper()
+            print("SMTP", cmd[:60].decode("latin-1"), flush=True)
+            if up.startswith(b"EHLO"):
+                say("250-test.lan hello\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME")
+            elif up.startswith(b"AUTH PLAIN "):
+                authed = base64.b64decode(cmd[11:]) == b"\0n0call\0made-up pw"
+                say("235 2.7.0 welcome" if authed else "535 5.7.8 those are not right")
+            elif up.startswith(b"MAIL FROM:"):
+                say("250 2.1.0 ok" if authed else "530 5.7.0 log in first")
+            elif up.startswith(b"RCPT TO:"):
+                say("550 5.1.1 no such person" if b"nobody@" in cmd else "250 2.1.5 ok")
+            elif up == b"DATA":
+                say("354 go ahead")
+                msg = []
+                while True:
+                    l = line()
+                    if l == b".":
+                        break
+                    msg.append(l)
+                with open(os.path.join(HERE, "mail-%d.eml" % n), "wb") as out:
+                    out.write(b"\n".join(msg) + b"\n")
+                say("250 2.0.0 queued")
+            elif up == b"QUIT":
+                say("221 2.0.0 bye")
+                return
+            else:
+                say("502 5.5.1 not that")
+    except (EOFError, OSError) as e:
+        print("SMTP gone", repr(e), flush=True)
+    finally:
+        c.close()
+
+
+def smtp_server():
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(os.path.join(HERE, "server.pem"), os.path.join(HERE, "server.key"))
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", 465)); srv.listen(5)
+    n = 0
+    while True:
+        c, _ = srv.accept()
+        n += 1
+        try:
+            c = ctx.wrap_socket(c, server_side=True)
+        except (ssl.SSLError, OSError):
+            continue
+        threading.Thread(target=smtp_client, args=(c, n), daemon=True).start()
 
 
 class TS(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -173,7 +412,7 @@ def http_server(port, cert=None, key=None):
 
 
 if __name__ == "__main__":
-    for t in [dns, ntp, tcp_echo, udp_echo]:
+    for t in [dns, ntp, tcp_echo, udp_echo, mqtt_broker, smtp_server]:
         threading.Thread(target=t, daemon=True).start()
     threading.Thread(target=http_server, args=(8080,), daemon=True).start()
     threading.Thread(target=http_server, args=(8443, os.path.join(HERE, "server.pem"), os.path.join(HERE, "server.key")), daemon=True).start()

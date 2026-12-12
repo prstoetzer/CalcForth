@@ -51,7 +51,7 @@ static uint32_t le32(const uint8_t *p) { return (uint32_t)p[3] << 24 | (uint32_t
 static uint32_t le16(const uint8_t *p) { return (uint32_t)p[1] << 8 | p[0]; }
 
 static void *vmalloc(size_t n) {
-    void *p = heap_alloc(n);
+    void *p = SANITIZE_HEAP ? NULL : heap_alloc(n);
     return p ? p : malloc(n);
 }
 static void vfree(void *p) {

@@ -144,6 +144,7 @@ target_link_libraries(calcforth
     hardware_spi
     hardware_i2c
     hardware_dma
+    pico_multicore
     hardware_pwm
     hardware_pio
     hardware_adc
@@ -158,10 +159,23 @@ target_link_libraries(calcforth
 
 pico_enable_stdio_usb(calcforth 1)
 pico_enable_stdio_uart(calcforth 0)
+# The USB port: the serial console, and on request the SD card as a USB drive
+# (src/pico/usb_drive.c, src/pico/tusb_config.h). TinyUSB is CalcForth's own,
+# so pico_stdio_usb is told to start it and run it in the background still,
+# and the picotool reset interface is kept as the SDK's descriptors have it.
+target_link_libraries(calcforth tinyusb_device)
+target_compile_definitions(calcforth PRIVATE
+    PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=0
+    PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=1
+    PICO_STDIO_USB_ENABLE_TINYUSB_INIT=1
+    PICO_ENABLE_USB_RESET_VIA_VENDOR_INTERFACE=1
+    PICO_ENABLE_USB_RESET_VIA_BAUD_RATE=1
+    PICO_USB_RESET_SUPPORT_MS_OS_20_DESCRIPTOR=1
+    PICO_USB_RESET_MS_OS_20_DESCRIPTOR_ITF=2)
 # newlib's printf: correctly rounded %e / %f for REPRESENT and F.
 pico_set_printf_implementation(calcforth compiler)
 pico_set_program_name(calcforth "CalcForth")
 pico_set_program_description(calcforth "Forth-2012 system for the ClockworkPi PicoCalc")
-pico_set_program_version(calcforth "1.2.6")
+pico_set_program_version(calcforth "1.3.0")
 set_target_properties(calcforth PROPERTIES OUTPUT_NAME ${OUTNAME})
 pico_add_extra_outputs(calcforth)

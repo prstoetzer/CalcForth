@@ -2,7 +2,8 @@
 
 The PicoCalc's settings on one screen: the processor's speed, the screen
 and its light, sound, the serial ports, the time zone and the clock,
-starting with the menu, Wi-Fi, and what the PicoCalc has. Open it from the
+starting with the menu, Wi-Fi, updates and moving files, and what the
+PicoCalc has. Open it from the
 Settings tile of the [menu](../README.md), or on its own:
 
 ```forth
@@ -16,7 +17,7 @@ SETTINGS
 |---|---|
 | Up, Down | choose a setting |
 | Left, Right | change it |
-| Enter | change it, or open it (the time zones, the clock, Wi-Fi, About) |
+| Enter | change it, or open it (the time zones, the clock, Wi-Fi, Files and updates, About) |
 | D | put back the standard value |
 | Esc | leave, keeping the changes |
 
@@ -45,7 +46,49 @@ restart now.
 | Date and time | Enter sets the clock, typed as `2026-12-11 14:05` (on a Pico 2 W, Wi-Fi sets it by itself) | |
 | Start with the menu | whether the PicoCalc starts with the menu: the line in `autoexec.fs` | |
 | Wi-Fi | Enter chooses a network, as `WIFI-SETUP` does; it is kept for next time (Pico 2 W) | |
+| Files and updates | Enter opens a page of its own: updates, sharing and moving files, the card as a USB drive (below) | |
 | About this PicoCalc | the firmware, the processor and its speed, memory, PSRAM, the SD card, the battery, the keyboard's firmware and Wi-Fi | |
 
 If the PicoCalc cannot start at the speed chosen, it starts again at the
 standard speed by itself, puts the setting back, and says so.
+
+A Bluetooth keyboard's layout (Pico 2 W) has no line here: set it at the
+prompt, as `OPTION KEYBOARD uk` (or `de`, `fr`, `es`, `it`, `se`, `no`,
+`dk`, `dvorak`; `us` unless set). It is kept like the others.
+
+## Files and updates
+
+| Item | What it does |
+|---|---|
+| Check for updates | asks GitHub what the newest release changed (Pico 2 W); **A** then puts the new apps, libraries and books in, and **F** fetches the newest firmware if this one is older |
+| Update from a zip on the card | the same from a release's `calcforth-apps.zip`, copied to the card (any PicoCalc) |
+| Undo the last update | puts back the files the last update replaced |
+| Share files over Wi-Fi | the card's files in a web browser on the same network, and over SFTP: the Share files program of the Internet menu |
+| Get a file from the web | a URL into `/downloads`, carried on if it breaks off |
+| Receive over USB serial | files from a computer over the console's serial link: ZMODEM, YMODEM, XMODEM or Kermit |
+| Send over USB serial | a file to the computer, with ZMODEM, YMODEM or Kermit |
+| The card as a USB drive | the computer sees the card as a drive while this lasts |
+
+An update replaces only the files that changed, each checked against the
+SHA-256 the release lists for it, and carries on a download that broke
+off. A file of yours that the release also changed (SatTrack's frequency
+list, say) stays as you left it, with the new one beside it with `.new`
+added to its name. What an update replaced is kept, in `/forth/update`,
+until the next one, which is what Undo puts back. The firmware fetched goes
+into the folder the SD-card UF2 loader shows; restart into the loader and
+choose it (or copy it to the Pico in BOOTSEL mode from a computer).
+
+The serial transfers use the console's serial links, the USB-C port or the
+Pico's own USB port: on the computer, a terminal program that sends and
+receives files (Tera Term, SyncTERM, minicom with `lrzsz`, C-Kermit), or
+`python3 tools/picocalc.py`, which needs none. Files received go into
+`/downloads`.
+
+**The card as a USB drive** needs a cable to the Pico's own USB port (not
+the USB-C one on the PicoCalc's side): the PicoCalc connects to the
+computer again as a USB drive, as well as its serial port, and the card
+shows as a drive there, to copy files to and from. CalcForth leaves the
+card alone meanwhile. Eject the drive on the computer when done, or press
+a key on the PicoCalc (it asks first while the computer may be writing),
+and the card is CalcForth's again. `USB-DRIVE` at the prompt does the
+same.

@@ -24,14 +24,14 @@ one; Esc goes back a step.
 |---|---|
 | SatTrack | [SatTrack](sattrack/README.md): where amateur satellites are, their passes, Doppler-corrected frequencies, the sky and a map |
 | Radio | [radio programs](radio/README.md): a logbook (ADIF, POTA and SOTA, dupes), callsigns with QRZ.com lookups, the band plan, MUF, space weather and moonbounce, a DX cluster, POTA and SOTA spots, PSKReporter and APRS, and tools for antennas, feed lines, matching, power, paths and RF exposure |
-| Tools | [calculators and tools](tools/README.md): scientific and programmer's calculators, graphs, an equation solver, statistics, units, dates, ASCII and Unicode tables, and electronics: resistors, SMD codes, reactance, coils, LC filters, the 555 and a Smith chart |
-| Internet | [programs for a Pico 2 W](net/README.md): the weather, news feeds, stock prices, Wikipedia, a web browser for text, Gopher, and a terminal for other computers over telnet and SSH |
+| Tools | [a Forth tutor, calculators and tools](tools/README.md): lessons in Forth with tasks it checks, scientific and programmer's calculators (RPN or formulas as on paper), graphs, an equation solver, statistics, units, dates, ASCII and Unicode tables, and electronics: resistors, SMD codes, reactance, coils, LC filters, the 555, a Smith chart and a scope on GP28 that also reads Morse |
+| Internet | [programs for a Pico 2 W](net/README.md): the weather, news feeds, stock prices, Wikipedia, a web browser for text and pictures, Gopher, a terminal for other computers over telnet, SSH, serial ports and Bluetooth with file transfers, the card shared over Wi-Fi, SFTP, email, MQTT and an AI chat |
 | Office | [a text editor, a spreadsheet, a calendar and a to-do list](office/README.md) |
 | Files | [the files on the SD card](files/README.md): folders, viewing, editing, copying, renaming and deleting |
 | World | [a world clock, an atlas](world/README.md) of the countries, their capitals and facts about them, earthquakes, an almanac of the Sun and the Moon, and a star chart |
-| Games | [seventeen games](games/README.md): Snake, Breakout, Lander, Blocks, 2048, Mines, Code breaker, Sudoku, chess, Reversi, Klondike, FreeCell, Spider, Blackjack, Hangman, a capitals quiz, and text adventures (a Z-machine) |
-| Media | [music, a piano, pictures, painting, videos and books](media/README.md): MOD, MIDI, MP3 and WAV files, the keyboard as a piano that records, JPEG, PNG, GIF and BMP pictures, a drawing program, Motion-JPEG videos, and EPUB books |
-| Settings | [the PicoCalc's settings](settings/README.md): the processor's speed, the screen, sound, serial ports, the time zone and clock, Wi-Fi, and what the PicoCalc has |
+| Games | [eighteen games](games/README.md): Snake, Breakout, Lander, Blocks, 2048, Mines, Code breaker, Sudoku, chess, Reversi, Klondike, FreeCell, Spider, Blackjack, Hangman, a capitals quiz, text adventures (a Z-machine) and CHIP-8 programs |
+| Media | [music, a piano, a tracker, pictures, painting, videos and books](media/README.md): MOD, MIDI, MP3 and WAV files, the keyboard as a piano that records, MOD songs written in a tracker, JPEG, PNG, GIF and BMP pictures, a drawing program, Motion-JPEG videos, and EPUB books |
+| Settings | [the PicoCalc's settings](settings/README.md): the processor's speed, the screen, sound, serial ports, the time zone and clock, Wi-Fi, updates of the apps and firmware, moving files to and from a computer, the card as a USB drive, and what the PicoCalc has |
 
 **P** on the home screen makes the PicoCalc start with the menu: it adds
 the line `INCLUDE apps/menu.fs  MENU` to `autoexec.fs` (keeping the file's
@@ -60,14 +60,14 @@ even on a Pico, though loading takes a moment.
 
 | | Pico | Pico 2 | Pico 2 W |
 |---|---|---|---|
-| Dictionary | 112 KB, 93 KB free at start | 256 KB | 192 KB |
-| SatTrack and its libraries | 82 KB, without the deep-space part | 103 KB | 103 KB |
+| Dictionary | 112 KB, 92 KB free at start | 256 KB | 192 KB, 170 KB free at start |
+| SatTrack and its libraries | 86 KB, without the deep-space part | 107 KB | 107 KB |
 | The tools' menu, then the largest tool | 34 KB, then 36 KB | the same | the same |
 | The radio menu, then the logbook | 45 KB, then 35 KB, without QRZ.com | 45 KB, then 60 KB | the same as the Pico 2 |
 | The games' menu, then the Z-machine | 20 KB, then 47 KB | the same | the same |
-| The media menu, then the book reader | 22 KB, then 50 KB | the same | the same |
+| The media menu, then the book reader | 22 KB, then 56 KB | the same | the same |
 | Settings | 24 KB | the same | the same |
-| The Internet menu and the web browser | | | 158 KB |
+| The Internet menu and the web browser | | | 161 KB |
 
 On a Pico the deep-space part of SGP4 (`lib/sdp4.fs`, 21 KB) is left out;
 SatTrack's guide says what that means. The QRZ.com part of the logbook and

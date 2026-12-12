@@ -6,8 +6,13 @@
 #   make test-apps  just the apps library checks (tests/apps)
 #   make host-net   host binary with Wi-Fi simulated over a TAP device (needs PICO_SDK_PATH, root)
 #   make test-net   network tests against local servers on that TAP device
+#   make test-book  the book's examples against the output the book shows
+#   make check-asan the test suites on a build with the address and undefined-behaviour sanitizers
+#   make fuzz       damaged pictures, sounds and films through that build (ROUNDS=20)
+#   make test-emu   the RP2040 firmware in the rp2040js emulator (needs PICO_SDK_PATH, node)
 #   make firmware   build the PicoCalc UF2 files (needs PICO_SDK_PATH)
 #   make book       the tutorial book as a PDF, build/book/programming-the-picocalc-in-forth.pdf
+#   make release    every file a release attaches, in dist/, with SHA256SUMS (commit first)
 
 CC      ?= gcc
 CFLAGS  ?= -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -std=gnu11 -fwrapv -DCALCFORTH_MP3
@@ -67,7 +72,13 @@ host-net: $(HN)/calcforth
 test-net: host-net
 	tests/net/run.sh $(HN)/calcforth
 
-test: host host32
+# the keyboard layouts' own checks, in C
+build/kbdlayout_test: tests/c/kbdlayout_test.c src/core/kbdlayout.c src/core/kbdlayout.h src/core/kbdlayout_tables.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc/core -o $@ tests/c/kbdlayout_test.c src/core/kbdlayout.c
+
+test: host host32 build/kbdlayout_test
+	build/kbdlayout_test
 	tests/run-suite.sh build/host32/calcforth
 	tests/run-suite.sh build/host/calcforth
 	tests/apps/run.sh build/host32/calcforth
@@ -75,11 +86,56 @@ test: host host32
 	python3 tests/paste.py build/host32/calcforth
 	python3 tests/paste.py build/host/calcforth
 	python3 tests/apps/terminal_serial.py build/host/calcforth
+	python3 tests/apps/transfer.py build/host/calcforth
+	python3 tests/apps/host_tool.py build/host/calcforth
+	python3 tests/apps/update_check.py build/host32/calcforth
+	python3 tests/apps/files_page.py build/host/calcforth
+	python3 tests/apps/tutor_keys.py build/host/calcforth
+	python3 tests/apps/jobs_keys.py build/host32/calcforth
+	python3 tests/apps/rig_serial.py build/host/calcforth
 
 # the apps library checks on their own
 test-apps: host host32
 	tests/apps/run.sh build/host32/calcforth
 	tests/apps/run.sh build/host/calcforth
+
+# the book's examples, typed in order, against what the book says they print
+# (several minutes: the examples' pauses take their real time)
+test-book: host32
+	python3 tests/book/check.py build/host32/calcforth
+
+# ---- the sanitizers and fuzzing ----
+# check-asan: the test suites on a host build with the address and
+# undefined-behaviour sanitizers, the decoders' buffers taken from malloc so
+# their ends are watched; fuzz: damaged copies of tests/fuzz/seeds through it
+ASAN_FLAGS := -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -DCALCFORTH_SANITIZE
+ASAN_ENV := ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1
+ROUNDS ?= 20
+
+build/asan/calcforth: $(SRC_CORE) $(SRC_HOST) build/gen/core_fs.c src/core/*.h
+	@mkdir -p build/asan
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -Isrc/core -o $@ $(SRC_CORE) $(SRC_HOST) build/gen/core_fs.c -lm
+
+asan: build/asan/calcforth
+
+check-asan: asan
+	$(ASAN_ENV) tests/run-suite.sh build/asan/calcforth
+	$(ASAN_ENV) tests/apps/run.sh build/asan/calcforth
+	$(ASAN_ENV) python3 tests/paste.py build/asan/calcforth
+	$(ASAN_ENV) python3 tests/apps/terminal_serial.py build/asan/calcforth
+	$(ASAN_ENV) python3 tests/apps/transfer.py build/asan/calcforth
+	$(ASAN_ENV) python3 tests/apps/update_check.py build/asan/calcforth
+
+fuzz: asan
+	$(ASAN_ENV) python3 -I tests/fuzz/fuzz_media.py build/asan/calcforth tests/fuzz/seeds build/fuzz $(ROUNDS)
+
+# the RP2040 firmware in the rp2040js emulator: hardware words, PIO and the
+# self-test (needs PICO_SDK_PATH, node and npm; tests/emu/README.md)
+test-emu:
+	@test -n "$(PICO_SDK_PATH)" || (echo "set PICO_SDK_PATH to build the RP2040 firmware"; false)
+	cmake -S . -B build/pico -DPICO_BOARD=pico -DCMAKE_BUILD_TYPE=Release
+	cmake --build build/pico -j"$$(nproc 2>/dev/null || echo 4)"
+	tests/emu/run.sh build/pico/calcforth-pico.uf2
 
 firmware:
 	./build.sh
@@ -100,7 +156,23 @@ epub:
 apps-zip: epub
 	python3 -I tools/make-apps-zip.py -o dist/calcforth-apps.zip
 
+# everything a release attaches, in dist/: the UF2 files, the apps zip (the
+# apps as committed, the EPUB books and apps/MANIFEST.txt), the book's PDF,
+# the self-test, calcforth-manifest.txt for updates over the air, and
+# SHA256SUMS. Commit first: the zip is made from HEAD. Needs PICO_SDK_PATH
+# and the book's Python packages (docs/book/pdf/README.md).
+release:
+	python3 -I tools/release.py check
+	rm -rf dist
+	mkdir -p dist
+	./build.sh
+	$(MAKE) apps-zip book
+	cp $(BOOK_PDF) examples/selftest.fs dist/
+	python3 -I tools/release.py manifest dist
+	python3 -I tools/release.py sums dist
+	ls -l dist
+
 clean:
 	rm -rf build
 
-.PHONY: all host host32 host-net test test-apps test-net firmware book epub apps-zip clean
+.PHONY: all host host32 host-net test test-apps test-net test-book asan check-asan fuzz test-emu firmware book epub apps-zip release clean

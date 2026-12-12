@@ -1,0 +1,42 @@
+name: Something went wrong
+description: A word, an app or the firmware did not do what the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting it. docs/REPORTING.md says how to collect each of
+        these from a PicoCalc; the more of them you can give, the sooner it can be put right.
+  - type: input
+    id: version
+    attributes:
+      label: Version and board
+      description: The first line CalcForth prints at start-up, or what .VERSION prints
+      placeholder: CalcForth 1.3.0, Pico 2 W
+    validations:
+      required: true
+  - type: input
+    id: bios
+    attributes:
+      label: Keyboard BIOS
+      description: What BIOS-VERSION . and BIOS-TYPE . print (16 for 1.6; 202 for the custom BIOS), and whether it is ClockworkPi's or another
+      placeholder: "16, ClockworkPi's"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: The words you typed or the app and keys you used, in order, and any error message as it appeared
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: What the PicoCalc reports
+      description: The output of .KBD, .PSRAM, .FREE, and for the network or Bluetooth .WIFI or .BT, whichever bear on it
+      render: text
+  - type: textarea
+    id: selftest
+    attributes:
+      label: Self-test
+      description: If you ran INCLUDE selftest.fs, its summary line and the failures it listed
+      render: text

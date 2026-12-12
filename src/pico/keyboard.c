@@ -37,6 +37,16 @@
  * Transfers run in the background: the CPU starts each step and later
  * collects the reply, so polling the keyboard costs almost nothing.
  *
+ * The custom BIOS.  JackCarterSmith's firmware for the STM32 answers 0xCA
+ * from register 0x00 (ClockworkPi's answers 0) and keeps the STM32's own
+ * clock: register 0x14 is the date, [0x14, weekday 1-7, month, day, year
+ * 0-99], and 0x15 the time, [0x15, hours, minutes, seconds], in binary, as
+ * its source of 2025 has them (its author has said the map may change at
+ * its version 1).  Those take longer answers and writes than the other
+ * registers; CalcForth reads them only from a BIOS that says it is that
+ * one, keeps the clock there in UTC, and takes nothing it reads that is
+ * not a real date and time.
+ *
  * SPDX-License-Identifier: MIT
  */
 #include <stdio.h>
@@ -46,6 +56,7 @@
 #include "forth.h"
 #include "hal.h"
 #include "picocalc.h"
+#include "clock.h"
 
 #define SB_I2C i2c1
 #define SB_SDA 6
@@ -71,8 +82,12 @@
 /* SB_SEND: waiting to send the request; SB_GAP: waiting to read the answer */
 enum { SB_IDLE, SB_SEND, SB_WRITING, SB_GAP, SB_READING, SB_ABORTING };
 static int state = SB_IDLE;
-static uint8_t x_reg, x_val; /* the exchange under way: request and answer */
+static uint8_t x_reg; /* the exchange under way: the request, */
 static bool x_has_val;
+static uint8_t x_wbuf[8]; /* the bytes after the register in a write, */
+static int x_wlen;
+static uint8_t x_rbuf[8]; /* and the answer: 2 bytes, or more for the custom BIOS's clock */
+static int x_rlen = 2;
 static int x_sends, x_reads, x_max; /* attempts so far, and requests allowed */
 static uint32_t t_step;             /* when the transfer on the wire started */
 static uint32_t t_end;              /* when the last transfer ended */
@@ -218,7 +233,9 @@ static void sb_finished(uint32_t now, bool accepted, bool request) {
 static void sb_exchange(uint8_t reg, bool has_val, uint8_t val, int tries) {
     x_reg = reg;
     x_has_val = has_val;
-    x_val = val;
+    x_wbuf[0] = val;
+    x_wlen = 1;
+    x_rlen = 2;
     x_sends = x_reads = 0;
     x_max = tries;
     state = SB_SEND;
@@ -244,7 +261,8 @@ static int sb_step(uint8_t out[2]) {
         sb_begin();
         if (x_has_val) {
             hw->data_cmd = x_reg;
-            hw->data_cmd = x_val | I2C_IC_DATA_CMD_STOP_BITS;
+            for (int i = 0; i < x_wlen - 1; i++) hw->data_cmd = x_wbuf[i];
+            hw->data_cmd = x_wbuf[x_wlen - 1] | I2C_IC_DATA_CMD_STOP_BITS;
         } else
             hw->data_cmd = x_reg | I2C_IC_DATA_CMD_STOP_BITS;
         x_sends++;
@@ -254,7 +272,7 @@ static int sb_step(uint8_t out[2]) {
     case SB_GAP: /* give the controller time to prepare its answer */
         if (now - t_end < (quiet_us > SB_GAP_US ? quiet_us : SB_GAP_US)) return 0;
         sb_begin();
-        hw->data_cmd = I2C_IC_DATA_CMD_CMD_BITS;
+        for (int i = 0; i < x_rlen - 1; i++) hw->data_cmd = I2C_IC_DATA_CMD_CMD_BITS;
         hw->data_cmd = I2C_IC_DATA_CMD_CMD_BITS | I2C_IC_DATA_CMD_STOP_BITS;
         x_reads++;
         ks.reads++;
@@ -291,13 +309,14 @@ static int sb_step(uint8_t out[2]) {
                 return 0;
             }
             state = SB_IDLE;
-            if (hw->rxflr < 2) {
+            if ((int)hw->rxflr < x_rlen) {
                 ks.bad++;
                 problem(P_BAD);
                 return -1;
             }
-            out[0] = (uint8_t)hw->data_cmd;
-            out[1] = (uint8_t)hw->data_cmd;
+            for (int i = 0; i < x_rlen; i++) x_rbuf[i] = (uint8_t)hw->data_cmd;
+            out[0] = x_rbuf[0];
+            out[1] = x_rbuf[1];
             ks.answers++;
             return 1;
         }
@@ -485,6 +504,62 @@ int sb_raw(uint8_t reg, bool has_val, uint8_t val, uint8_t out[2]) {
     }
     fails = 0;
     present = true;
+    return 0;
+}
+
+/* ---------------- the custom BIOS's clock ---------------- */
+#define REG_TYPE 0x00
+#define REG_RTC_DATE 0x14
+#define REG_RTC_TIME 0x15
+#define BIOS_CUSTOM 0xCA
+
+/* A request with n bytes after the register (a write when n > 0), and an
+ * answer of rlen bytes into r, whose first byte names the register. */
+static bool sb_long(uint8_t reg, const uint8_t *w, int n, int rlen, uint8_t *r) {
+    uint8_t two[2];
+    for (int tries = 0; tries < 3; tries++) {
+        sb_drain();
+        sb_exchange(n ? (uint8_t)(reg | WRITE) : reg, n > 0, n ? w[0] : 0, 3);
+        for (int i = 0; i < n; i++) x_wbuf[i] = w[i];
+        x_wlen = n ? n : 1;
+        x_rlen = rlen;
+        int res;
+        while ((res = sb_step(two)) == 0) tight_loop_contents();
+        t_last_poll = time_us_32();
+        x_rlen = 2;
+        if (res < 0) continue;
+        for (int i = 0; i < rlen; i++) r[i] = x_rbuf[i];
+        if (r[0] == reg) return true;
+    }
+    return false;
+}
+
+int kbd_bios_type(void) { return present ? sb_read_reg(REG_TYPE) : -1; }
+
+/* the custom BIOS's clock, as seconds since 1970 (UTC); false if there is none or it makes no sense */
+bool kbd_rtc_get(int64_t *utc) {
+    uint8_t d[5], t[4];
+    if (kbd_bios_type() != BIOS_CUSTOM) return false;
+    if (!sb_long(REG_RTC_DATE, NULL, 0, 5, d) || !sb_long(REG_RTC_TIME, NULL, 0, 4, t)) return false;
+    int wd = d[1], mo = d[2], day = d[3], y = 2000 + d[4], h = t[1], mi = t[2], s = t[3];
+    if (wd < 1 || wd > 7 || mo < 1 || mo > 12 || day < 1 || day > 31 || d[4] > 99 || h > 23 || mi > 59 || s > 59)
+        return false;
+    if (y < 2024) return false; /* a clock never set */
+    *utc = clock_days_from_civil(y, mo, day) * 86400 + h * 3600 + mi * 60 + s;
+    return true;
+}
+
+/* set the custom BIOS's clock: 0, or -21 where there is no such clock */
+int kbd_rtc_set(int64_t utc) {
+    if (kbd_bios_type() != BIOS_CUSTOM) return -21;
+    clock_tm_t tm;
+    clock_civil(utc, &tm);
+    if (tm.year < 2000 || tm.year > 2099) return -24;
+    int wd = tm.wday ? tm.wday : 7; /* the STM32's: 1 Monday to 7 Sunday */
+    uint8_t d[4] = {(uint8_t)wd, (uint8_t)tm.mon, (uint8_t)tm.day, (uint8_t)(tm.year - 2000)};
+    uint8_t t[3] = {(uint8_t)tm.hour, (uint8_t)tm.min, (uint8_t)tm.sec};
+    uint8_t r[2];
+    if (!sb_long(REG_RTC_DATE, d, 4, 2, r) || !sb_long(REG_RTC_TIME, t, 3, 2, r)) return -21;
     return 0;
 }
 

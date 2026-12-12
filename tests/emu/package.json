@@ -1,0 +1,8 @@
+{
+  "name": "calcforth-emulator-checks",
+  "private": true,
+  "description": "The RP2040 firmware in rp2040js: see README.md",
+  "dependencies": {
+    "rp2040js": "1.4.3"
+  }
+}

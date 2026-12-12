@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PicoCalc files</title>
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 0; background: #f4f4f1; color: #222; }
+  header { background: #20262e; color: #fff; padding: 10px 16px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  main { max-width: 900px; margin: 0 auto; padding: 12px 16px 40px; }
+  #where { margin: 8px 0 12px; font-size: 16px; }
+  #where a { color: #0b5cad; text-decoration: none; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  button, label.button { font: inherit; padding: 6px 12px; border: 1px solid #999; border-radius: 4px;
+    background: #fff; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e3e3df; }
+  th { font-weight: 600; background: #ebebe6; }
+  td.n { text-align: right; white-space: nowrap; color: #555; }
+  td.act { white-space: nowrap; text-align: right; }
+  td.act button { padding: 2px 8px; font-size: 13px; }
+  a.folder { font-weight: 600; color: #0b5cad; text-decoration: none; }
+  a.file { color: #222; }
+  #drop { border: 2px dashed #aaa; border-radius: 6px; padding: 14px; text-align: center; color: #666;
+    margin: 12px 0; }
+  #drop.over { border-color: #0b5cad; background: #e8f0fa; }
+  #status { min-height: 1.4em; color: #555; }
+  progress { width: 100%; }
+</style>
+</head>
+<body>
+<header><h1>PicoCalc files</h1></header>
+<main>
+  <div id="where"></div>
+  <div class="bar">
+    <button id="up">Up a folder</button>
+    <button id="mkdir">New folder</button>
+    <label class="button">Send files to this folder <input id="pick" type="file" multiple hidden></label>
+    <button id="reload">Read again</button>
+  </div>
+  <div id="drop">or drop files here</div>
+  <progress id="prog" value="0" max="1" hidden></progress>
+  <div id="status"></div>
+  <table>
+    <thead><tr><th>Name</th><th class="n">Size</th><th class="n">Changed</th><th></th></tr></thead>
+    <tbody id="list"></tbody>
+  </table>
+</main>
+<script>
+// The PicoCalc's Share files program serves this page. It lists a folder
+// with GET /files/folder, and sends, deletes, makes and renames with PUT,
+// DELETE and POST, one request at a time, as the PicoCalc answers them.
+let dir = location.hash ? decodeURIComponent(location.hash.slice(1)) : '/';
+const $ = id => document.getElementById(id);
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+const join = (d, n) => (d.endsWith('/') ? d : d + '/') + n;
+const say = t => { $('status').textContent = t; };
+
+function size(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
+}
+function when(t) {   // FAT's date and time
+  if (!t) return '';
+  const p = (v) => String(v).padStart(2, '0');
+  return ((t >>> 25) + 1980) + '-' + p((t >>> 21) & 15) + '-' + p((t >>> 16) & 31) + ' ' +
+         p((t >>> 11) & 31) + ':' + p((t >>> 5) & 63);
+}
+async function call(method, path, body) {
+  const r = await fetch(path, { method, body });
+  const text = await r.text();
+  if (!r.ok) throw new Error(text.trim() || r.statusText);
+  return text;
+}
+function crumbs() {
+  const w = $('where');
+  w.textContent = '';
+  const parts = dir.split('/').filter(Boolean);
+  const top = document.createElement('a');
+  top.href = '#/'; top.textContent = 'SD card';
+  w.appendChild(top);
+  let at = '';
+  for (const p of parts) {
+    at += '/' + p;
+    w.appendChild(document.createTextNode(' / '));
+    const a = document.createElement('a');
+    a.href = '#' + encodeURIComponent(at); a.textContent = p;
+    w.appendChild(a);
+  }
+}
+async function show() {
+  crumbs();
+  say('Reading the folder...');
+  let items;
+  try {
+    items = JSON.parse(await call('GET', '/files' + enc(dir)));
+  } catch (e) {
+    say('Could not read ' + dir + ': ' + e.message);
+    return;
+  }
+  items.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
+  const list = $('list');
+  list.textContent = '';
+  for (const it of items) {
+    const tr = document.createElement('tr');
+    const path = join(dir, it.name);
+    const name = document.createElement('td');
+    const a = document.createElement('a');
+    a.textContent = it.dir ? it.name + '/' : it.name;
+    if (it.dir) { a.className = 'folder'; a.href = '#' + encodeURIComponent(path); }
+    else { a.className = 'file'; a.href = '/files' + enc(path); a.download = it.name; }
+    name.appendChild(a);
+    tr.appendChild(name);
+    tr.insertAdjacentHTML('beforeend', '<td class="n">' + (it.dir ? '' : size(it.size)) +
+                          '</td><td class="n">' + when(it.time) + '</td>');
+    const act = document.createElement('td');
+    act.className = 'act';
+    const ren = document.createElement('button');
+    ren.textContent = 'Rename';
+    ren.onclick = () => rename(path, it.name);
+    const del = document.createElement('button');
+    del.textContent = 'Delete';
+    del.onclick = () => remove(path, it.dir);
+    act.append(ren, ' ', del);
+    tr.appendChild(act);
+    list.appendChild(tr);
+  }
+  say(items.length ? items.length + ' in this folder' : 'This folder is empty');
+}
+async function rename(path, name) {
+  const to = prompt('New name (or a path from the top, such as /forth/apps/x.fs)', name);
+  if (!to || to === name) return;
+  const target = to.startsWith('/') ? to : join(dir, to);
+  try { await call('POST', '/rename' + enc(path) + '?to=' + encodeURIComponent(target)); }
+  catch (e) { alert('Not renamed: ' + e.message); }
+  show();
+}
+async function remove(path, isDir) {
+  if (!confirm('Delete ' + path + (isDir ? ' (it has to be empty)' : '') + '?')) return;
+  try { await call('DELETE', '/files' + enc(path)); }
+  catch (e) { alert('Not deleted: ' + e.message); }
+  show();
+}
+function put(path, file) {   // one file, with its progress
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', '/files' + enc(path));
+    x.upload.onprogress = (e) => { if (e.lengthComputable) { $('prog').max = e.total; $('prog').value = e.loaded; } };
+    x.onload = () => (x.status < 300 ? resolve() : reject(new Error(x.responseText.trim() || x.statusText)));
+    x.onerror = () => reject(new Error('the connection failed'));
+    x.send(file);
+  });
+}
+async function send(files) {
+  const all = Array.from(files);
+  $('prog').hidden = false;
+  let done = 0;
+  for (const f of all) {
+    say('Sending ' + f.name + ' (' + size(f.size) + '), ' + (done + 1) + ' of ' + all.length + '...');
+    try { await put(join(dir, f.name), f); done++; }
+    catch (e) { alert(f.name + ' was not sent: ' + e.message); }
+  }
+  $('prog').hidden = true;
+  await show();
+  say(done + ' of ' + all.length + ' sent');
+}
+$('up').onclick = () => {
+  const parts = dir.split('/').filter(Boolean);
+  parts.pop();
+  location.hash = encodeURIComponent('/' + parts.join('/'));
+};
+$('mkdir').onclick = async () => {
+  const name = prompt('The new folder\'s name');
+  if (!name) return;
+  try { await call('POST', '/mkdir' + enc(join(dir, name))); }
+  catch (e) { alert('Not made: ' + e.message); }
+  show();
+};
+$('reload').onclick = show;
+$('pick').onchange = (e) => { send(e.target.files); e.target.value = ''; };
+const drop = $('drop');
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); send(e.dataTransfer.files); };
+window.onhashchange = () => { dir = decodeURIComponent(location.hash.slice(1)) || '/'; show(); };
+show();
+</script>
+</body>
+</html>

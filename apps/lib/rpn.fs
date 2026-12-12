@@ -14,6 +14,7 @@ DECIMAL
 TRUE VALUE DEGREES?        \ angles in degrees, else radians
 0E0 FVALUE X               \ the variable of a formula
 0E0 FVALUE MEMORY          \ sto and rcl
+0E0 FVALUE ANSWER          \ ans: the calculator's X when a line began
 : >RAD ( F: angle -- rad )  DEGREES? IF DEG2RAD F* THEN ;
 : RAD> ( F: rad -- angle )  DEGREES? IF RAD>DEG THEN ;
 
@@ -33,7 +34,7 @@ GET-CURRENT RPN-WORDS SET-CURRENT
 : ! ( F: n -- n! )  FROUND F>S 1E0 1+ 1 ?DO I S>F F* LOOP ;
 : deg TRUE TO DEGREES? ;   : rad FALSE TO DEGREES? ;
 : >deg RAD>DEG ;   : >rad DEG2RAD F* ;
-: sto FDUP TO MEMORY ;   : rcl MEMORY ;
+: sto FDUP TO MEMORY ;   : rcl MEMORY ;   : ans ANSWER ;
 : par ( F: a b -- a*b/[a+b] )  FOVER FOVER F* FROT FROT F+ F/ ;
 : ser F+ ;
 : db >DB ;   : dbv >DBV ;   : undb DB> ;   : undbv DBV> ;   : dbm W>DBM ;   : w DBM>W ;

@@ -46,8 +46,16 @@ player, an e-book reader and a terminal for SSH, serial ports and Bluetooth.
 - **Video**: AVI files with Motion-JPEG pictures and PCM sound, kept in step
   with the sound.
 - **Hardware**: battery level and charging state, screen and keyboard backlights,
-  power off, raw key state, GPIO, ADC, 8 MB PSRAM, CPU temperature, and the
-  keyboard controller's and the screen controller's own registers.
+  power off, raw key state, GPIO, ADC (and capture by DMA at up to 500,000
+  samples a second), 8 MB PSRAM, CPU temperature, and the keyboard
+  controller's and the screen controller's own registers; with
+  JackCarterSmith's keyboard BIOS, its battery-backed clock.
+- **Both cores**: the sound engine mixes on the second core, so music and
+  effects cost a program nothing and a busy moment does not stall them.
+  Background jobs (`EVERY`, `AFTER`) run words at the moments CalcForth
+  waits.
+- **The SD card as a USB drive** on a computer, over the Pico's own USB
+  port, beside the serial console (`USB-DRIVE`).
 - **Pins and buses**: serial ports as files on any free pins (UART0, UART1, or
   made with PIO; one-wire for Icom's CI-V), I2C, SPI, PWM (servos too),
   counted edges and timed pulses, the watchdog, hardware random numbers, and
@@ -58,7 +66,7 @@ player, an e-book reader and a terminal for SSH, serial ports and Bluetooth.
 - **Settings kept in flash**, as MMBasic's `OPTION`: the processor's speed (48
   to 250 MHz, with a safe fallback if a chip cannot run that fast), the screen's
   bus, font and colours, the lights, the screen turning off, the volume, the
-  serial ports and the time zone.
+  serial ports, the time zone and a Bluetooth keyboard's layout.
 - **Clock**: time zones with automatic daylight saving time (`S" America/New_York" TZ`,
   or any POSIX rule), UTC and local time, and on the Pico 2 W the clock set from
   the internet by NTP when Wi-Fi connects and every six hours after.
@@ -66,16 +74,28 @@ player, an e-book reader and a terminal for SSH, serial ports and Bluetooth.
   program, and a bad memory access gives error -9 instead of a crash.
 - **Serial console**: everything is mirrored on the PicoCalc's USB-C serial port
   (115200 baud) and the Pico's own USB port, so you can also work from a computer.
+  `tools/picocalc.py` sends and fetches files, runs Forth and takes
+  screenshots from there (over Wi-Fi too), and `tools/picocalc_mcp.py` lets
+  a coding assistant do the same.
+- **File transfers**: XMODEM, YMODEM, ZMODEM and Kermit over the console's
+  own link, any serial port, a network connection or a Bluetooth link, at the
+  prompt (`RZ`, `SZ`...), in the Terminal and in Settings.
+- **Updates from the PicoCalc**: the apps, libraries and books brought up to
+  the newest release over Wi-Fi (only what changed, each file checked against
+  its SHA-256) or from a zip on the card, and the new firmware fetched for
+  the SD-card UF2 loader.
 - **Networking** (Pico 2 W): `WIFI-SETUP` joins a network and remembers it;
   TCP and UDP connections behave like files (`READ-LINE`, `WRITE-LINE` ...);
   DNS, ping, HTTP and HTTPS (`HTTP-GET`, `CURL`, `WGET`, and `INCLUDE` straight
   from a URL), TLS with optional certificate checking, NTP, an SSH client
-  (Ed25519, ECDSA and RSA host keys, AES-GCM and AES-CTR), and a telnet
-  console so you can use the PicoCalc from a computer over Wi-Fi.
+  (Ed25519, ECDSA and RSA host keys, AES-GCM and AES-CTR) with SFTP, an
+  SFTP server, and a telnet console so you can use the PicoCalc from a
+  computer over Wi-Fi. The apps library adds MQTT, email and language
+  models (Ollama and OpenAI-style APIs).
 - **Bluetooth** (Pico 2 W), Classic and Low Energy: serial links as files
   (SPP, the Nordic UART service, HM-10 modules), LE devices' characteristics
-  by UUID, keyboards and gamepads, sound to headphones, and a Bluetooth
-  console. Pairings are kept.
+  by UUID, keyboards (in ten layouts) and gamepads, sound to headphones, and a
+  Bluetooth console. Pairings are kept.
 - **Compressed data**: `INFLATE` unpacks DEFLATE data, as in ZIP files and
   EPUB books.
 - **Self-test**: `INCLUDE selftest.fs` exercises every word that can be checked
@@ -204,7 +224,7 @@ Hold any key while the PicoCalc starts to skip `autoexec.fs`.
 
 | | Pico (RP2040) | Pico 2 (RP2350) | Pico 2 W |
 |---|---|---|---|
-| Dictionary | 112 KB (93 KB free at start) | 256 KB | 192 KB |
+| Dictionary | 112 KB (92 KB free at start) | 256 KB | 192 KB (170 KB free) |
 | `ALLOCATE` heap | 48 KB | 128 KB | 64 KB |
 | PSRAM (via `PSRAM@` `>PSRAM` ...) | 8 MB | 8 MB | 8 MB |
 | Stacks (cells) | data 512, return 512, float 64 | same | same |
@@ -218,7 +238,15 @@ Bluetooth keeps 12 KB more, and takes more from the same heap while it is on.
 
 [docs/MANUAL.md](docs/MANUAL.md) is the reference for everything beyond the
 standard: screen, graphics, sound, files, networking, the PicoCalc hardware,
-and the implementation details (cell size, error codes, limits).
+and the implementation details (cell size, error codes, limits). The apps
+have a guide in each folder ([apps/README.md](apps/README.md) lists them),
+and the Tools menu has a Forth tutor with lessons and tasks.
+
+[docs/REPORTING.md](docs/REPORTING.md) says what to send when something goes
+wrong on a PicoCalc, [docs/HARDWARE-CHECKLIST.md](docs/HARDWARE-CHECKLIST.md)
+lists what only a PicoCalc can confirm, and
+[docs/DEVELOPING.md](docs/DEVELOPING.md) is for working on CalcForth itself:
+the source, the tests, adding words, and releases.
 
 [Programming the PicoCalc in Forth](docs/book/README.md) is a tutorial book in
 22 chapters: the Forth language from the first keystroke, then the PicoCalc's
@@ -280,64 +308,55 @@ network tests against local DNS, NTP, HTTP, HTTPS and echo servers on that link,
 and the telnet and SSH tests against scripted servers (`tests/net/telnet_lab.py`
 and `tests/net/ssh_lab.py`, which needs Python's `cryptography` package).
 
+[docs/DEVELOPING.md](docs/DEVELOPING.md) lists the other suites: the book's
+examples (`make test-book`), the sanitizers (`make check-asan`), fuzzing
+(`make fuzz`) and the RP2040 firmware in an emulator (`make test-emu`).
+
 ## Status
 
-CalcForth was developed without PicoCalc hardware to hand, so treat these early
-releases accordingly:
+CalcForth was developed without PicoCalc hardware to hand. What has been
+checked where:
 
-- The Forth system passes the Forth-2012 test suite on 32- and 64-bit host builds.
-- The RP2040 firmware was run in the [rp2040js](https://github.com/wokwi/rp2040js)
-  emulator: it boots, runs the interpreter over the serial port, and its LCD output
-  (captured from the emulated SPI bus) renders the console, status line and graphics
-  correctly. The console screenshot above comes from that emulation.
-- The Pico 2 W firmware has been run on a PicoCalc: it boots, joins Wi-Fi, and the
-  screen and keyboard work. That first contact found three problems: no readings
-  from the keyboard controller's registers other than the key queue, PSRAM not
-  found, and stray characters at start-up. 1.2.0 fixed them following ClockworkPi's
-  reference code, and PSRAM is now found; but 1.2.0's new keyboard bus check
-  silenced the controller on the Pico 2 W, and CalcForth asked the controller for
-  answers faster than it can give them. 1.2.3 fixes both. The emulator now models
-  the controller at the bus level, including how its I2C library locks up after a
-  bus error and how it refuses a transfer that comes too soon, and 1.2.3 passes
-  there; the keyboard fixes still need confirming on real hardware. The Pico 2
-  firmware (without Wi-Fi) has not been run.
-- `examples/selftest.fs` passes on the 32- and 64-bit host builds and on the
-  host-net build against the test servers. In the emulator, the RP2040
-  firmware passes its console, graphics, sound, hardware, settings and PSRAM
-  checks, apart from the processor's temperature, which the emulator does
-  not model. Run it on your PicoCalc and report any failures it lists.
-- The apps were written and tested on the host builds, which keep a copy of
-  the PicoCalc's screen to take screenshots from, and their memory use was
-  checked against each board's dictionary; they have not yet been run on a
-  PicoCalc. 1.2.4's
-  directory words are tested on the host builds; the emulator has no SD
-  card.
-- The sound engine, the picture decoders, `INFLATE` and the video player
-  are checked on the host builds: the sound through `SOUND-RENDER` (pitch,
-  envelopes, a MOD, a MIDI file, WAV and MP3 streams), the pictures pixel by
-  pixel in each format, and the video player frame by frame on a made-up
-  film. The SSH client passes against a scripted server for
-  each kind of key, key exchange and cipher it has, and its Ed25519 check
-  against reference signatures. In the emulator, the RP2040 firmware's
-  sound comes out of the PWM at 44.1 kHz with the right pitch (once the
-  emulator's DMA timers were put right: it had their period upside down),
-  and `OPTION` and the processor's speed (with its fallback when a speed
-  fails) work; writing the options on an RP2350, through its boot ROM, has
-  not been run. None of this has been heard or seen on a PicoCalc yet.
-- 1.2.6's pins and buses: the RP2040 firmware's UARTs (UART1 and PIO ones,
-  two-wire and one-wire), I2C (I2C0 and driven by the processor), SPI in
-  every mode, PWM, edge counting and `PULSE-IN`, and PIO programs (an
-  echo, a square wave timed to the microsecond, IRQ flags) pass in the
-  emulator, with its PIO made to keep real time (it ran every instruction in
-  one step, ignoring delays and clock dividers, which no serial port
-  survives) and to join and flush FIFOs as the chip does. The PIO assembler
-  matches pioasm's output, instructions and settings, for the SDK's own
-  `.pio` files and others; the RP2350's PIO additions assemble but have not
-  run, the emulator being an RP2040. The Terminal's serial connection
-  passes on the host against a pty.
-- 1.2.6's Bluetooth is built from BTstack's own examples for each part, and
-  compiles into the Pico 2 W firmware, but nothing here can emulate the
-  radio: it has not been run at all. Reports are very welcome.
+| Part | Host builds | Emulator (RP2040) | PicoCalc |
+|---|---|---|---|
+| Forth-2012 system | the test suite passes, 32 and 64 bits | boots, interprets over serial | boots (Pico 2 W) |
+| Console, screen, graphics | screenshots compared | the LCD's SPI output renders | works (Pico 2 W) |
+| Keyboard | | the controller modelled at the bus level | works (Pico 2 W); 1.2.3's fixes unconfirmed |
+| SD card, files, `INFLATE` | checked, and fuzzed | no SD card | |
+| Sound engine, MOD, MIDI, MP3, WAV | rendered and measured | PWM output at the right pitch; mixing on core 0 (no second core) | not yet heard; core 1 untried |
+| Pictures, video, e-books | pixel by pixel, frame by frame, fuzzed | | |
+| `OPTION` kept in flash | checked | checked, with the speed fallback | the RP2350's boot ROM path untried |
+| Pins, buses, PIO | the Terminal on a pty | UARTs, I2C, SPI, PWM, edges, PIO programs pass | the RP2350's PIO additions untried |
+| USB drive, custom BIOS clock, ADC capture | stand-ins only | | untried |
+| Wi-Fi, TLS, HTTP, SSH, SFTP, MQTT, mail | against local servers (`host-net`) | | joins Wi-Fi (Pico 2 W) |
+| Bluetooth | keyboard layouts unit-tested | | untried (compiles) |
+| The apps | each driven by its checks | | |
+| The self-test | passes | passes but the CPU temperature (not modelled) | please run it and report |
+
+Notes:
+
+- The Pico 2 W's first contact with a PicoCalc found three problems, fixed in
+  1.2.0 following ClockworkPi's reference code; 1.2.3 then fixed a keyboard
+  bus check that silenced the controller and requests that came faster than
+  it can answer. The emulator models the controller's I2C at that level,
+  including how it locks up after a bus error. The Pico 2 (without Wi-Fi)
+  has not run anywhere.
+- The emulator's DMA timers and PIO were corrected to match the chip (the
+  timers had their period upside down; PIO ran every instruction in one step
+  and did not join or flush FIFOs as the chip does); the patches are in
+  `tests/emu`.
+- The SSH client passes against a scripted server for each kind of key, key
+  exchange and cipher, and its Ed25519 check against reference signatures;
+  the SFTP server against OpenSSH's `sftp`.
+- 1.3's USB drive, the second core's mixing, the custom BIOS's clock, ADC
+  capture by DMA, Bluetooth keyboard layouts and rig control compile into
+  the firmware and are tested on the host with stand-ins where that is
+  possible, but only a PicoCalc can confirm them:
+  [docs/HARDWARE-CHECKLIST.md](docs/HARDWARE-CHECKLIST.md) lists how. The
+  custom BIOS's clock follows that BIOS's source of 2025, whose author has
+  said its registers may change at its version 1.
+
+Reports are very welcome ([docs/REPORTING.md](docs/REPORTING.md)).
 
 ## Licence
 

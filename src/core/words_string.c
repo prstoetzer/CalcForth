@@ -25,7 +25,8 @@ static void w_search(void) {
     const char *s2 = (const char *)pop();
     cell n1 = pop();
     const char *s1 = (const char *)pop();
-    if (n2 == 0) {
+    if (n1 < 0) n1 = 0;   /* a negative length is taken as empty, as FILL and TYPE take it */
+    if (n2 <= 0) {
         push((cell)s1);
         push(n1);
         push(FTRUE);
@@ -90,8 +91,9 @@ static void w_place(void) {
     uint8_t *dst = (uint8_t *)pop();
     cell n = pop();
     const char *s = (const char *)pop();
+    if (n < 0) n = 0;
     if (n > 255) n = 255;
-    memmove(dst + 1, s, (size_t)n);
+    if (n) memmove(dst + 1, s, (size_t)n);
     dst[0] = (uint8_t)n;
 }
 
@@ -99,8 +101,9 @@ static void w_plus_place(void) {
     uint8_t *dst = (uint8_t *)pop();
     cell n = pop();
     const char *s = (const char *)pop();
+    if (n < 0) n = 0;
     if (dst[0] + n > 255) n = 255 - dst[0];
-    memmove(dst + 1 + dst[0], s, (size_t)n);
+    if (n) memmove(dst + 1 + dst[0], s, (size_t)n);
     dst[0] = (uint8_t)(dst[0] + n);
 }
 
@@ -109,7 +112,7 @@ static void w_s_equal(void) {
     const char *s2 = (const char *)pop();
     cell n1 = pop();
     const char *s1 = (const char *)pop();
-    push(FLAG(n1 == n2 && memcmp(s1, s2, (size_t)n1) == 0));
+    push(FLAG(n1 == n2 && (n1 <= 0 || memcmp(s1, s2, (size_t)n1) == 0)));
 }
 
 static void w_s_equal_i(void) {
@@ -139,6 +142,8 @@ static void w_replaces(void) {
     const char *name = (const char *)pop();
     cell tn = pop();
     const char *text = (const char *)pop();
+    if (nn < 0) nn = 0;
+    if (tn < 0) tn = 0;
     subst_t **pp = &substs;
     while (*pp) {
         if (name_eq((*pp)->data, (*pp)->nlen, name, nn)) {

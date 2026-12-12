@@ -12,6 +12,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include <errno.h>
+#include <math.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -385,6 +386,49 @@ int hw_kbd_reg(int reg, int value) {
     case 0x0A: return 0x0A00 | hal_kbd_backlight(value);
     case 0x0B: return 0x0B00 | hal_battery();
     }
+    return 0;
+}
+
+/* ADC-CAPTURE on the computer: the samples of CALCFORTH_ADC_FILE (16-bit,
+ * little-endian, one after another across captures, round again at its
+ * end), or else a sine wave of 1 kHz, 800 either side of 2048 */
+int hw_adc_capture(uint16_t *buf, uint32_t n, int ch, uint32_t rate) {
+    (void)ch;
+    static FILE *f;
+    static double phase;
+    const char *e = getenv("CALCFORTH_ADC_FILE");
+    if (e && !f) f = fopen(e, "rb");
+    for (uint32_t i = 0; i < n; i++) {
+        if (f) {
+            uint8_t b[2];
+            if (fread(b, 1, 2, f) != 2) {
+                rewind(f);
+                if (fread(b, 1, 2, f) != 2) b[0] = b[1] = 0;
+            }
+            buf[i] = (uint16_t)((b[0] | b[1] << 8) & 0x0FFF);
+        } else {
+            buf[i] = (uint16_t)(2048 + 800 * sin(phase));
+            phase += 2 * 3.14159265358979 * 1000.0 / rate;
+            if (phase > 2 * 3.14159265358979) phase -= 2 * 3.14159265358979;
+        }
+    }
+    return 0;
+}
+
+/* the computer has no keyboard controller: CALCFORTH_BIOS_CLOCK, as seconds
+ * since 1970, stands in for the custom BIOS's clock in tests */
+static int64_t host_bios_clock = -1;
+int hw_bios_type(void) { return getenv("CALCFORTH_BIOS_CLOCK") || host_bios_clock >= 0 ? 0xCA : 0; }
+bool hw_bios_clock(int64_t *utc) {
+    const char *e = getenv("CALCFORTH_BIOS_CLOCK");
+    if (host_bios_clock >= 0) *utc = host_bios_clock;
+    else if (e) *utc = strtoll(e, NULL, 10);
+    else return false;
+    return *utc >= 1704067200; /* 2024 on, as the PicoCalc's driver takes it */
+}
+int hw_bios_clock_set(int64_t utc) {
+    if (!hw_bios_type()) return -21;
+    host_bios_clock = utc;
     return 0;
 }
 

@@ -35,6 +35,7 @@ GAMES
 | Hangman | `HANGMAN` | guess the word a letter at a time; six wrong letters and the man is hanged | letters |
 | Capitals quiz | `QUIZ` | ten questions on the countries of the world and their capitals, from the atlas, four answers to each | Up and Down or 1 to 4, Enter answers |
 | Adventures | `ZMACHINE` | a Z-machine, for Infocom's text adventures and the many written since in Inform: story files of versions 3, 4, 5, 7 and 8 | type commands; save, restore, restart and quit as the story has them |
+| CHIP-8 | `CHIP8` | a CHIP-8 and SUPER-CHIP interpreter, for the little games of the 1970s COSMAC VIP and the many written since | the keypad on 1-4, Q-R, A-F and Z-V; + and - the speed, Tab the rules, P pauses |
 
 Esc stops each game. The best scores are kept on the SD card in
 `apps/games/high.txt` (for Sudoku and FreeCell, the fastest time and the
@@ -78,3 +79,28 @@ Sound, pictures, colours, other fonts and timed input are left out, and
 there is no `undo`. The story's dynamic memory is kept in memory, and the
 rest read from the SD card a page at a time as it is needed, so even large
 games fit on a Pico.
+
+## CHIP-8
+
+`CHIP8` runs programs written for CHIP-8, the little language of the COSMAC
+VIP computer of 1977, and for SUPER-CHIP, its larger-screen successor:
+games such as Pong, Space Invaders and Tetris clones, and many more
+written since. None come with CalcForth apart from a keypad test
+(`apps/games/chip8/keypad.ch8`); many are free to share, in the CHIP-8
+Archive for one. Copy `.ch8` files (`.sc8` for SUPER-CHIP) into `/chip8`
+on the SD card, and choose one when it starts; **K** on the first page
+shows which key is which.
+
+The machine's sixteen keys are on the PicoCalc's keyboard as they sit on a
+VIP's keypad:
+
+| PicoCalc | 1 | 2 | 3 | 4 | Q | W | E | R | A | S | D | F | Z | X | C | V |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| CHIP-8 | 1 | 2 | 3 | C | 4 | 5 | 6 | D | 7 | 8 | 9 | E | A | 0 | B | F |
+
+While a program runs, **+** and **-** change its speed, **P** pauses, and
+**Tab** switches between the two sets of rules programs were written for,
+the original CHIP-8's and SUPER-CHIP's, which differ in a few
+instructions; a `.sc8` program starts with SUPER-CHIP's. Sound is a tone
+while the program's sound timer runs.
+

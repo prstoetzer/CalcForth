@@ -1,0 +1,6 @@
+# Lines of docs/book/README.md that tests/book/check.py does not compare
+# ("N why"), or does not type at all ("x N why", "x N-M why"). Listings
+# whose first line says "Runs until", "Waits", "Needs a PicoCalc" and the
+# like are left out already.
+x 3125-3749 Chapters 19 to 22: the network, on a Pico 2 W (tests/net checks the words)
+x 4833-5015 the answers for Chapters 19 to 22, on a Pico 2 W

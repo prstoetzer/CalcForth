@@ -35,6 +35,14 @@ S" png" FILE$ IMAGE-SIZE 0= ROT 32 = AND SWAP 16 = AND S" IMAGE-SIZE" CHECK
 S" tests/apps/data/words.txt" IMAGE-SIZE -331 = NIP NIP S" not a picture: ior -331" CHECK
 S" no-such-picture.png" IMAGE-SIZE -38 = NIP NIP S" a file that is not there" CHECK
 
+\ damaged pictures are refused, not drawn by dividing by zero or reading past a row
+: REFUSED? ( c-addr u -- flag )  2DUP 0 0 320 320 IMAGE-DRAW -331 =  -ROT IMAGE-SIZE -331 = NIP NIP AND ;
+S" tests/apps/data/damaged/bad-depth-0.png" REFUSED? S" a PNG with the bit depth 0" CHECK
+S" tests/apps/data/damaged/bad-depth-133.png" REFUSED? S" a PNG with the bit depth 133" CHECK
+S" tests/apps/data/damaged/bad-depth-3.png" REFUSED? S" a PNG with the bit depth 3" CHECK
+S" tests/apps/data/damaged/no-frame.jpg" 0 0 320 320 IMAGE-DRAW -331 = S" a JPEG scan with no frame before it" CHECK
+S" tests/apps/data/damaged/no-tables.jpg" 0 0 320 320 IMAGE-DRAW DUP 0= SWAP -331 = OR S" a JPEG scan naming a component wrongly" CHECK
+
 \ scaled to fit: 32 x 16 in a box 128 x 128 is 128 x 64, in the middle
 BLACK FILL-SCREEN  S" png" FILE$ 0 0 128 128 IMAGE-DRAW DROP
 0 32 4 12 SQUARES? S" scaled up four times, in the middle of the box" CHECK
