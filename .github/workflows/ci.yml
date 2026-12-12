@@ -87,7 +87,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake python3-pip libpango-1.0-0 libpangoft2-1.0-0
-          pip install --break-system-packages markdown beautifulsoup4 weasyprint pypdf
+          # for all users: python3 -I, which the tools run under, leaves out the user's own packages
+          sudo pip install --break-system-packages markdown beautifulsoup4 weasyprint pypdf
       - name: Pico SDK ${{ env.PICO_SDK_TAG }}
         run: |
           git clone --depth 1 --branch "$PICO_SDK_TAG" https://github.com/raspberrypi/pico-sdk.git "$HOME/pico-sdk"
