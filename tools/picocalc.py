@@ -288,8 +288,11 @@ class PicoCalc:
 
     def screenshot(self):
         """The screen as a PNG."""
-        tmp = '/shot.bmp'
-        self.exec('0 0 320 320 S" %s" SAVE-BMP DROP' % tmp, 60)
+        # kept for a moment beside the apps (a host build may not write to /)
+        tmp = self.root.rstrip('/') + '/picocalc-shot.bmp'
+        out = self.exec('0 0 320 320 S" %s" SAVE-BMP .' % tmp, 60).split()
+        if out[-1:] != ['0']:
+            raise IOError('the screen could not be saved on the card: %s' % ' '.join(out))
         data = self.get(tmp)
         self.exec('S" %s" DELETE-FILE DROP' % tmp)
         return bmp_to_png(data)
