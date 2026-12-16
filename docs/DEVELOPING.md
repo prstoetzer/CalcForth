@@ -16,7 +16,8 @@ version of building; the [manual](MANUAL.md) describes what the words do.
 | `apps` | the apps and their libraries, copied to `/forth/apps` on the SD card (each folder has a guide) |
 | `docs` | the manual, the book (`docs/book`, with its PDF builder), this guide, the hardware checklist, reporting a problem |
 | `examples` | `selftest.fs` and other programs |
-| `tools` | `fs2c.py` (core.fs into C), `release.py`, `make-epub.py`, `make-apps-zip.py`, `gen_layouts.py` (the keyboard layouts' tables), and `picocalc.py` and `picocalc_mcp.py` for a computer |
+| `tools` | `fs2c.py` (core.fs into C), `release.py`, `make-epub.py`, `make-apps-zip.py`, `make-site.py` (the website), `screenshots.py` (pictures for the guides and the website), `gen_layouts.py` (the keyboard layouts' tables), and `picocalc.py` and `picocalc_mcp.py` for a computer |
+| `site` | the website's own pages and its style, script and pictures (below) |
 | `tests` | the test suites (below) |
 
 The firmware is built with the Pico SDK's CMake (`CMakeLists.txt`), the host
@@ -42,7 +43,9 @@ Environment variables stand in for hardware the computer does not have:
 `CALCFORTH_UART4` (a pty for the UART on GP4 and GP5), `CALCFORTH_OPTIONS`
 (the options file), `CALCFORTH_BIOS_CLOCK` (seconds since 1970, as the
 custom keyboard BIOS's clock), `CALCFORTH_ADC_FILE` (16-bit samples for
-`ADC-CAPTURE`; otherwise a 1 kHz sine).
+`ADC-CAPTURE`; otherwise a 1 kHz sine), and `CALCFORTH_ADC_REALTIME` (the
+capture takes as long as the chip's would). `tools/screenshots.py` makes
+the guides' pictures of the newer programs from the host builds this way.
 
 ## Testing
 
@@ -116,7 +119,35 @@ memory tables in `apps/README.md` and each guide say what fits on a Pico.
 
 The documentation uses British spelling and plain words, and no em dashes;
 stack effects follow the standard's notation. Every word a user can call is
-in the manual, and every app in its folder's guide.
+in the manual, and every app in its folder's guide. Pictures in the guides
+show only made-up data; `tools/screenshots.py` makes those of the newer
+programs from the host builds, typing at them as a person would.
+
+## The website
+
+`make site` makes the website in `build/site` from the same Markdown that
+GitHub shows, with `tools/make-site.py` (Python's `markdown` and
+`beautifulsoup4`): the manual and the book a page a chapter, a page for
+each app's guide, the developers' documents and the changes, an index of
+the words in the manual's and the library's tables, a page of every
+picture, and a search box. Links between the documents become links
+between the pages, and links to other files go to them on GitHub.
+`make check-site` then follows every link and picture inside the site,
+and the CI workflow runs it, so a link that leads nowhere fails the build.
+
+`site/` holds what is the site's own: the home page (`index.html`), the
+pages on getting started, downloads, questions, the status and the
+licence (Markdown, which can take a section of another document with
+`{{include README.md#installing}}`), and `assets/` with the style, the
+script and the pictures. `tools/screenshots.py hero` records the screen the
+home page types on (`hero.png`, `hero.json` and `hero-final.png`), and
+`tools/make-site.py --og` the picture a link to the site shows (`og.png`).
+The colours are CalcForth's own, and Forth is coloured as the screen editor
+colours it.
+
+`.github/workflows/pages.yml` publishes the site with GitHub Pages on each
+push to main that changes the documents, once the repository's Pages
+source (Settings, Pages) is "GitHub Actions".
 
 ## Making a release
 

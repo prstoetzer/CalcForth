@@ -83,7 +83,7 @@ article ends with where it came from.
 ![The web browser](images/browser.png)
 
 `BROWSER` shows web pages as text, in the manner of Lynx and ELinks: their
-headings, paragraphs and lists, with the links numbered. **Tab** and **`**
+headings, paragraphs and lists, with the links numbered. **Tab** and **\`**
 choose the next and the last link; Enter follows it, or type a link's
 number and Enter; Backspace goes back. **G** goes to an address, **W**
 searches the web (with [Marginalia](https://marginalia-search.com), or
@@ -198,6 +198,8 @@ and raw TCP need a Pico 2 W on Wi-Fi; a serial port works on any PicoCalc.
 
 ## Share files
 
+![Sharing the card, with a made-up PIN](images/share.png)
+
 `SHARE` lends the SD card to other computers on the same Wi-Fi network,
 while it runs. The screen shows an address and a PIN: open the address in
 a web browser, give the PIN as the password (with any name), and the
@@ -244,6 +246,8 @@ services want an app password for this rather than your own.
 
 ## MQTT
 
+![Made-up messages from a home's sensors](images/mqtt.png)
+
 `MQTT` shows what is published on an MQTT broker (Mosquitto, Home
 Assistant's, a public one) as it comes, and publishes from the keyboard:
 **S** listens to another topic (`#` and `+` match any part), **P**
@@ -252,6 +256,8 @@ broker, its port, the client's name, a login and the topic are kept in
 `apps/net/mqtt.cfg`, the password too, as it is typed.
 
 ## AI chat
+
+![A question and a made-up answer](images/chat.png)
 
 `CHAT` talks with a large language model: one on a computer of your own,
 through Ollama, LM Studio or llama.cpp's server, or a service with

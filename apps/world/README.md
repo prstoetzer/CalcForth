@@ -10,6 +10,8 @@ INCLUDE apps/world/world.fs
 WORLD
 ```
 
+![The World menu](images/world.png)
+
 ## World clock
 
 ![The world clock](images/clocks.png)

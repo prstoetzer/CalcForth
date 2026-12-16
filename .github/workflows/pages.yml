@@ -1,0 +1,56 @@
+# CalcForth's website: made from the documents on each push to main that
+# changes them, checked, and published with GitHub Pages. The repository's
+# Pages source (Settings, Pages) must be "GitHub Actions".
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - CHANGELOG.md
+      - LICENSE
+      - 'docs/**'
+      - 'apps/**/README.md'
+      - 'apps/**/images/**'
+      - 'site/**'
+      - src/core/forth.h
+      - src/core/fonts.c
+      - tools/make-site.py
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Make the site and check it
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Markdown and Beautiful Soup
+        run: sudo pip install --break-system-packages markdown beautifulsoup4
+      - name: Make the site, then follow every link and picture in it
+        run: make check-site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  deploy:
+    name: Publish it
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

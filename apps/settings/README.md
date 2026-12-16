@@ -58,6 +58,8 @@ prompt, as `OPTION KEYBOARD uk` (or `de`, `fr`, `es`, `it`, `se`, `no`,
 
 ## Files and updates
 
+![Files and updates](images/files.png)
+
 | Item | What it does |
 |---|---|
 | Check for updates | asks GitHub what the newest release changed (Pico 2 W); **A** then puts the new apps, libraries and books in, and **F** fetches the newest firmware if this one is older |

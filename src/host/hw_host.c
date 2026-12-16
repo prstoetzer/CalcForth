@@ -412,6 +412,9 @@ int hw_adc_capture(uint16_t *buf, uint32_t n, int ch, uint32_t rate) {
             if (phase > 2 * 3.14159265358979) phase -= 2 * 3.14159265358979;
         }
     }
+    /* CALCFORTH_ADC_REALTIME: take as long as the chip would (for pictures
+     * and demonstrations; the tests want it fast) */
+    if (getenv("CALCFORTH_ADC_REALTIME") && rate) usleep((useconds_t)((uint64_t)n * 1000000u / rate));
     return 0;
 }
 

@@ -1455,7 +1455,8 @@ change at its version 1, so if the time comes out wrong, please report it
 (docs/REPORTING.md). CalcForth keeps that clock in UTC and takes nothing
 that is not a real date, so a wrong reading leaves the clock unset rather
 than wrong. On the computer, `CALCFORTH_BIOS_CLOCK` (seconds since 1970) stands
-in for it, and `CALCFORTH_ADC_FILE` (16-bit samples) for the ADC.
+in for it, and `CALCFORTH_ADC_FILE` (16-bit samples) for the ADC, which
+takes as long as the chip would with `CALCFORTH_ADC_REALTIME` set.
 
 The Scope tool (apps/tools/scope.fs) draws a signal on GP28 with
 `ADC-CAPTURE`, its spectrum, and decodes Morse from it. A signal needs a

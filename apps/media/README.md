@@ -102,6 +102,8 @@ starts with nine sounds made by the tracker (square, pulse, saw, triangle,
 sine, noise, kick, snare and hi-hat); others can come from WAV files.
 Songs are saved in `/music`, and four-channel MODs open to be changed.
 
+![A made-up song's first pattern](images/tracker.png) ![The samples a new song starts with](images/tracker-samples.png)
+
 On the pattern, each channel has a note, a sample and an effect. The
 bottom two rows of letters are a piano keyboard, as in the Piano: Z S X D C
 V G B H N J M are C up to B, and Q 2 W 3 E R 5 T 6 Y 7 U I the octave

@@ -8,6 +8,9 @@ pictures, sound and music, video, the 8 MB PSRAM, serial ports, I2C, SPI and
 PIO on the free pins and, on the Pico 2 W, Wi-Fi, the internet and Bluetooth.
 A suite of programs comes with it, from a satellite tracker to a music
 player, an e-book reader and a terminal for SSH, serial ports and Bluetooth.
+The [website](https://prstoetzer.github.io/CalcForth/) has all the
+documentation, a page a chapter, with an index of the words and a search
+box.
 
 ![CalcForth screens](docs/img/gallery.png)
 

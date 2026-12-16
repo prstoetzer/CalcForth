@@ -42,6 +42,8 @@ the rest is worked out at once. Values can have SI prefixes (`4k7` or
 
 ## Forth tutor
 
+![The tutor's first lesson, with a line tried at its prompt](images/tutor.png)
+
 The tutor teaches Forth from the first number on the stack to defining
 words, the standard's word sets, and then CalcForth's own: the screen,
 graphics, sound, files, the hardware and the network. Each lesson is a few
@@ -56,12 +58,27 @@ write more.
 
 ## Calculator
 
+![The calculator in algebraic mode: SI prefixes, sin and cos](images/calc-algebra.png)
+
 The calculator works in RPN: numbers go on the stack and words such as
 `+`, `sin` and `par` act on them. **Tab** changes to algebraic entry, where
 a line is a formula as on paper, `2*(3+4)^2` or `sin(30)+1`, worked out
 when Enter is pressed; `ans` is the last answer, and a line that starts
 with an operator (`*2`) carries on from it. **Tab** again goes back to
 RPN. The mode shows in the title.
+
+## Graphs
+
+![sin(x)/x from -10 to 10, the cursor near its peak](images/graph.png)
+
+`GRAPH` plots a formula written as on paper (`sin(x)/x`, `x^2 - 2`) or as
+the calculator takes it (`x sin x /`). **E** types a new formula, **X** and
+**Y** set the ranges (no y range scales it to fit), Left and Right move
+the cursor (`,` and `.` a pixel at a time), and Up and Down zoom around
+it. **R** finds the root nearest the cursor, **M** the nearest maximum or
+minimum, **D** the slope there, and **S** then **I** the area from a mark
+to the cursor. **A** changes between degrees and radians, and `?` shows
+the keys.
 
 ## Equations
 
@@ -109,6 +126,8 @@ plots the loss. Use the nearest standard values: the plot shows the
 design, not the parts.
 
 ## Scope
+
+![A made-up 1.2 kHz signal as a wave](images/scope.png) ![The same signal as a spectrum](images/scope-spectrum.png) ![Made-up Morse code, read out](images/scope-cw.png)
 
 The scope reads the PicoCalc's free analogue pin, GP28, with the ADC
 filling a buffer by DMA, at up to 500,000 samples a second. The pin takes

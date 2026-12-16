@@ -567,7 +567,9 @@ The backslash starts a comment that runs to the end of the line, and works insid
 
 Each word the interpreter reads goes through the same few questions:
 
-<?claude block dia?>
+1. **Is it a word in the dictionary?** Interpreting, CalcForth runs it; compiling, it adds it to the new definition, unless the word is *immediate*.
+2. **If not, is it a number?** Interpreting, the number goes on the stack; compiling, it goes into the definition, to be put on the stack when the word runs. A number with an `E` in it, such as `2E0`, goes on the floating-point stack instead (Chapter 10).
+3. **If it is neither**, CalcForth stops with a message that names it, such as `FOO ? undefined word`.
 
 *Immediate* words are the exception that makes Forth extensible. They run even while compiling, which is how `;` manages to end a definition, and how the words in the next chapter build decisions and loops. Chapter 9 shows how to write your own.
 

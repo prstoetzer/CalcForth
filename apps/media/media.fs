@@ -19,7 +19,7 @@ CREATE MEDIA-MENU
   ," " ," Sound" ," "
   ," music" ," Music" ," MOD, MIDI, MP3 and WAV files"
   ," piano" ," Piano" ," play, record, keep as MIDI"
-  ," tracker" ," Tracker" ," write MOD songs, pattern by pattern"
+  ," tracker" ," Tracker" ," write MOD songs, note by note"
   ," " ," Pictures and videos" ," "
   ," pictures" ," Pictures" ," JPEG, PNG, GIF and BMP"
   ," paint" ," Paint" ," draw, and keep as BMP"

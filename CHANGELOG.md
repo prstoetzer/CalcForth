@@ -1,5 +1,19 @@
 # Changes
 
+## Not yet released
+
+The project has a website, built from these documents and published with
+GitHub Pages, and the guides have pictures of the programs 1.3.0 added.
+
+Fixed:
+
+- The Scope's CW decoder stopped with a stack underflow as soon as it had
+  heard a character, and it wrote what it heard in black on black.
+- The Forth tutor's stacks were printed on the line typed at its prompt.
+- The Tracker's line in the Media menu was too long for the screen.
+- Chapter 4 of the book promised the questions the interpreter asks of each
+  word, and then left them out.
+
 ## 1.3.0
 
 1.3.0 is about getting files and work on and off the PicoCalc, and keeping

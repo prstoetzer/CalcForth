@@ -1,0 +1,49 @@
+---
+title: CalcForth: Forth-2012 for the ClockworkPi PicoCalc
+description: A full Forth-2012 system for the ClockworkPi PicoCalc, on the Raspberry Pi Pico, Pico 2 and Pico 2 W: files and an editor, graphics, sound, the pins and buses, the internet, and a suite of programs.
+---
+<section class="hero">
+<div class="hero-text">
+<h1>{{wordmark}}<span class="sr">CalcForth</span></h1>
+<p class="lede">A full Forth-2012 system for the ClockworkPi PicoCalc. It starts at a Forth prompt on the PicoCalc's own screen and keyboard, with files and an editor, graphics and pictures, sound and music, the serial ports and pins, the internet on a Pico 2 W, and a suite of programs from a satellite tracker to an e-book reader.</p>
+<p class="actions"><a class="button primary" href="downloads.html">Download {{version}}</a> <a class="button" href="start.html">Get started</a></p>
+<p class="small">For the Raspberry Pi Pico, Pico 2 and Pico 2 W. Free software under the MIT licence.</p>
+</div>
+{{hero}}
+</section>
+
+<section class="news">
+<h2 id="new">New in {{version}}</h2>
+{{news}}
+<p><a href="changes.html">Everything that changed, release by release</a></p>
+</section>
+
+<section class="programs">
+<h2 id="programs">The programs</h2>
+<p class="intro">The apps come in the release's <code>calcforth-apps.zip</code>: copied to the SD card, they open from a home screen of ten tiles, and each has a guide.</p>
+<div class="programs-grid">
+{{menu}}
+{{guides}}
+</div>
+</section>
+
+<section class="pictures">
+<h2 id="pictures">On the screen</h2>
+{{strip}}
+<p><a href="pictures.html">All the pictures</a></p>
+</section>
+
+<section class="docs-list">
+<h2 id="documentation">Documentation</h2>
+{{docs}}
+</section>
+
+<section class="features">
+<h2 id="features">What it does</h2>
+{{include README.md#features body}}
+</section>
+
+<section class="status">
+<h2 id="status">How far it has been tried</h2>
+<p>CalcForth was developed without a PicoCalc to hand. The host builds run the Forth-2012 test suite, the apps' checks and the network tests, and the RP2040 firmware runs in an emulator. On a PicoCalc, the Pico 2 W firmware starts, its screen and keyboard work, and it joins Wi-Fi; much of the rest awaits its first owner. <a href="status.html">What has been checked where</a> has the details, and the <a href="develop/hardware.html">hardware checklist</a> what only a PicoCalc can show. <a href="develop/reporting.html">Reports</a> are very welcome.</p>
+</section>

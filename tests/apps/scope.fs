@@ -23,6 +23,11 @@ DECIMAL
   CW-START  700 TO TONE TUNE
   1100 LISTEN                                    \ the whole signal: 11 seconds
   HEARD #HEARD S" CQ DE N0CALL K" SEARCH NIP NIP S" the CW decoder copies the Morse" CHECK
+  DEPTH >R ['] CW-SHOW CATCH 0= DEPTH R> 1+ = AND S" and shows what it heard" CHECK
+  S" 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789"
+  DUP TO #HEARD HEARD SWAP MOVE   \ more than a line of it
+  DEPTH >R ['] CW-SHOW CATCH 0= DEPTH R> 1+ = AND S" over more than one line" CHECK
+  0  320 0 DO I 30 PIXEL@ 0<> OR  LOOP  S" and the text can be seen" CHECK   \ (white on black, row 2)
   WPM 18 23 WITHIN S" ... at about 20 words a minute" CHECK ;
 CW-TEST [IF] CW-CHECKS [ELSE] WAVE-CHECKS [THEN]
 

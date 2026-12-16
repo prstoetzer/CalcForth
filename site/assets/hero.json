@@ -1,0 +1,56 @@
+{
+ "w": 320,
+ "h": 320,
+ "cell": [
+  8,
+  16
+ ],
+ "top": 8,
+ "lines": [
+  "2 3 + .",
+  ": SQUARE ( n -- n*n )  DUP * ;",
+  "12 SQUARE .",
+  "2E0 FSQRT F.",
+  ": STARS  0 DO [CHAR] * EMIT LOOP ;",
+  "7 STARS",
+  "YELLOW COLOR 250 240 44 FILL-CIRCLE"
+ ],
+ "steps": [
+  {
+   "x": 0,
+   "y": 8,
+   "n": 7
+  },
+  {
+   "x": 0,
+   "y": 24,
+   "n": 30
+  },
+  {
+   "x": 0,
+   "y": 40,
+   "n": 11
+  },
+  {
+   "x": 0,
+   "y": 56,
+   "n": 12
+  },
+  {
+   "x": 0,
+   "y": 72,
+   "n": 34
+  },
+  {
+   "x": 0,
+   "y": 88,
+   "n": 7
+  },
+  {
+   "x": 0,
+   "y": 104,
+   "n": 35
+  }
+ ],
+ "transcript": "2 3 + . 5  ok\n: SQUARE ( n -- n*n )  DUP * ;  ok\n12 SQUARE . 144  ok\n2E0 FSQRT F. 1.4142135623731  ok\n: STARS  0 DO [CHAR] * EMIT LOOP ;  ok\n7 STARS ******* ok\nYELLOW COLOR 250 240 44 FILL-CIRCLE  ok"
+}

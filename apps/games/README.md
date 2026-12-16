@@ -82,6 +82,8 @@ games fit on a Pico.
 
 ## CHIP-8
 
+![The keypad test, with the keypad's 5 held](images/chip8.png)
+
 `CHIP8` runs programs written for CHIP-8, the little language of the COSMAC
 VIP computer of 1977, and for SUPER-CHIP, its larger-screen successor:
 games such as Pong, Space Invaders and Tetris clones, and many more

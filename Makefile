@@ -152,6 +152,15 @@ book: $(BOOK_PDF)
 epub:
 	python3 -I tools/make-epub.py -o build/epub
 
+# the website, in build/site, as .github/workflows/pages.yml publishes it with
+# GitHub Pages (tools/make-site.py; Python's markdown and beautifulsoup4);
+# check-site then follows every link and picture inside it
+site:
+	python3 -I tools/make-site.py -o build/site
+
+check-site:
+	python3 -I tools/make-site.py -o build/site --check
+
 # the apps for the SD card, with the EPUB editions in books/, as the release has it
 apps-zip: epub
 	python3 -I tools/make-apps-zip.py -o dist/calcforth-apps.zip
@@ -175,4 +184,4 @@ release:
 clean:
 	rm -rf build
 
-.PHONY: all host host32 host-net test test-apps test-net test-book asan check-asan fuzz test-emu firmware book epub apps-zip release clean
+.PHONY: all host host32 host-net test test-apps test-net test-book asan check-asan fuzz test-emu firmware book epub site check-site apps-zip release clean

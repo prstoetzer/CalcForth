@@ -157,9 +157,9 @@ CREATE HEARD 400 ALLOT   0 VALUE #HEARD
   2 +LOOP ;
 : WPM ( -- n )  960 DIT8 / ;
 : CW-SHOW ( -- )
-  BLACK TEXT-BG !  WHITE COLOR  TOP 12 / 1+ 20 CLEAR-ROWS
+  TOP 12 / 1+ 20 CLEAR-ROWS  BLACK TEXT-BG !  WHITE COLOR   \ (CLEAR-ROWS leaves the colour black)
   HEARD #HEARD  2 {: a u row :}
-  BEGIN u WHILE a u 52 MIN 0 row 2SWAP 53 AT-FIELD  a u 52 MIN /STRING TO u TO a  row 1+ TO row REPEAT
+  BEGIN u WHILE a u 52 MIN 0 row 2SWAP 53 AT-FIELD  a u  u 52 MIN /STRING TO u TO a  row 1+ TO row REPEAT
   <$ S" tone " $+ TONE N>$ $+ S"  Hz  " $+ WPM N>$ $+ S"  wpm  " $+ ON? IF S" on" ELSE S" off" THEN $+ $> INFO ;
 : CW-START ( -- )  TUNE  0 TO SIG  0 TO NOISE  FALSE TO ON?  0 TO RUN  1 TO CODE  FALSE TO ENDED ;
 
