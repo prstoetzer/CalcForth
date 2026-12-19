@@ -176,6 +176,6 @@ target_compile_definitions(calcforth PRIVATE
 pico_set_printf_implementation(calcforth compiler)
 pico_set_program_name(calcforth "CalcForth")
 pico_set_program_description(calcforth "Forth-2012 system for the ClockworkPi PicoCalc")
-pico_set_program_version(calcforth "1.3.0")
+pico_set_program_version(calcforth "1.3.1")
 set_target_properties(calcforth PROPERTIES OUTPUT_NAME ${OUTNAME})
 pico_add_extra_outputs(calcforth)

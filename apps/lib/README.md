@@ -264,12 +264,13 @@ A table of satellites in the heap, loaded from a file. `GP-LOAD` reads
 either kind of file:
 
 - **GP data** in JSON: AMSAT's daily bulletin
-  (`https://newark192.amsat.org/gpdata/current/daily-bulletin.json`, the
-  data behind AMSAT's online pass predictions), or CelesTrak's GP JSON. It
+  (`https://orbdata.amsat.org/gpdata/current/daily-bulletin.json`, new
+  twice a day), or CelesTrak's GP JSON. It
   reads the OMM fields (`MEAN_MOTION`, `ECCENTRICITY`, ...) or `TLE_LINE1`
   and `TLE_LINE2`, and names a satellite by `AMSAT_NAME`, else `OBJECT_NAME`.
 - **TLE files**, two-line elements with or without a name line before each
-  pair, such as AMSAT's `https://www.amsat.org/tle/dailytle.txt`.
+  pair, such as AMSAT's `https://orbdata.amsat.org/tle/current/daily-bulletin.txt`
+  (the text before the first pair is passed over).
 
 Records without elements are skipped. The table is sorted by name.
 

@@ -37,9 +37,9 @@ END-STRUCTURE
   SATS ?DUP IF FREE DROP THEN  0 TO SATS  0 TO #SATS  0 TO SATS-ROOM ;
 [DEFINED] ON-FORGET [IF] ' FREE-SATS ON-FORGET [THEN]
 
-\ The AMSAT GP feed (the address AMSAT's own pass-prediction pages use)
+\ AMSAT's GP data, from orbdata.amsat.org (new elements by 00:00 and 12:00 UTC)
 CREATE GP-URL 160 ALLOT
-S" https://newark192.amsat.org/gpdata/current/daily-bulletin.json" GP-URL PLACE
+S" https://orbdata.amsat.org/gpdata/current/daily-bulletin.json" GP-URL PLACE
 
 WORDLIST CONSTANT GP-WORDS
 GET-ORDER GP-WORDS SWAP 1+ SET-ORDER

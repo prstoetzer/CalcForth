@@ -257,7 +257,7 @@ library's `rig.fs`, for programs of your own.
 
 SatTrack reads `apps/sattrack/amsat-gp.json`: AMSAT's GP data, the "daily
 bulletin" behind AMSAT's own pass predictions, with about 90 amateur
-satellites. A copy from 9 December 2026 comes with SatTrack so it works
+satellites. A copy from 19 December 2026 comes with SatTrack so it works
 straight away, but elements age (the tracking screen shows how much), so
 get a fresh copy now and then:
 
@@ -265,13 +265,18 @@ get a fresh copy now and then:
   new data goes into `amsat-gp.json`; if the download fails, the old file
   stays.
 - **On a computer**: download
-  `https://newark192.amsat.org/gpdata/current/daily-bulletin.json` and save
+  `https://orbdata.amsat.org/gpdata/current/daily-bulletin.json` and save
   it on the card as `apps/sattrack/amsat-gp.json`.
+
+AMSAT puts new elements there twice a day, by 00:00 and 12:00 UTC.
 
 If there is no `amsat-gp.json`, SatTrack reads `apps/sattrack/tle.txt`
 instead: two-line elements, with or without a name line before each pair,
-such as AMSAT's `https://www.amsat.org/tle/dailytle.txt` or a file from
-CelesTrak. With neither, SatTrack says where to get the data.
+such as AMSAT's `https://orbdata.amsat.org/tle/current/daily-bulletin.txt`
+or a file from CelesTrak. Two-line elements cannot hold catalog numbers
+above 69999, so satellites with such numbers (SO-131 and SO-132, for
+instance) are only in the GP data. With neither file, SatTrack says where
+to get the data.
 
 ## Memory
 

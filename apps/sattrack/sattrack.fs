@@ -768,7 +768,7 @@ CREATE DT 6 CELLS ALLOT   \ year month day hour minute second
   0 4 S" tle.txt with two-line elements. Neither is there." AT-TEXT
   0 6 S" To get it on a computer, save" AT-TEXT
   CYAN COLOR
-  0 7 S" https://newark192.amsat.org/gpdata/current/" AT-TEXT
+  0 7 S" https://orbdata.amsat.org/gpdata/current/" AT-TEXT
   0 8 S" daily-bulletin.json" AT-TEXT
   WHITE COLOR
   0 9 S" as amsat-gp.json in apps/sattrack on the SD card." AT-TEXT

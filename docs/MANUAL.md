@@ -879,7 +879,7 @@ for every start (section 5), as a line such as `S" America/New_York" TZ` in
 | `S>NUMBER?` | ( c-addr u -- d flag ) | convert a string with the interpreter's rules |
 | `COMPILE-ONLY` | ( -- ) | mark the last word compile-only |
 | `+TO` name | ( n -- ) | add to a `VALUE` |
-| `VERSION$` | ( -- c-addr u ) | the firmware's version, as `1.3.0` |
+| `VERSION$` | ( -- c-addr u ) | the firmware's version, as `1.3.1` |
 | `FIRMWARE$` | ( -- c-addr u ) | which firmware this is: `calcforth-pico.uf2`, `calcforth-pico2.uf2` or `calcforth-pico2w.uf2` (`calcforth-host` on a computer) |
 | `>BASE64` | ( c-addr u buf -- buf u2 ) | bytes as base64 (RFC 4648) into buf, which needs 4 characters for each 3 bytes or part of 3 |
 | `BASE64>` | ( c-addr u buf -- buf u2 ) | base64 text back to bytes (3 for each 4 characters at most); spaces and line ends are passed over; u2 is -1 if it is not base64 |

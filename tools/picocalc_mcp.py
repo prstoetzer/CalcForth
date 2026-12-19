@@ -25,7 +25,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import picocalc  # noqa: E402
 
-VERSION = '1.3.0'
+VERSION = '1.3.1'
 TOOLS = [
     {'name': 'forth',
      'description': "Run Forth at the PicoCalc's CalcForth prompt and return what it printed. "

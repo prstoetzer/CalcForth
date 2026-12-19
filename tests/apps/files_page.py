@@ -26,7 +26,7 @@ work = tempfile.mkdtemp(prefix='cf-files-')
 card = os.path.join(work, 'card')
 shutil.copytree(os.path.join(ROOT, 'apps'), os.path.join(work, 'apps'))
 uc.write_card(card)
-inner = uc.manifest(uc.NEW, '1.3.0', uc.OLD_KINDS)
+inner = uc.manifest(uc.NEW, uc.RELEASE, uc.OLD_KINDS)
 with open(os.path.join(card, 'calcforth-apps.zip'), 'wb') as f:
     f.write(uc.make_zip(uc.NEW, inner))
 with open(os.path.join(work, 'go.fs'), 'w') as f:

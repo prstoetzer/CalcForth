@@ -1,9 +1,21 @@
 # Changes
 
-## Not yet released
+## 1.3.1
 
-The project has a website, built from these documents and published with
-GitHub Pages, and the guides have pictures of the programs 1.3.0 added.
+SatTrack fetches AMSAT's orbital data from orbdata.amsat.org, and a few
+bugs found while photographing the programs for the new website are
+fixed. The website, built from these documents and published with GitHub
+Pages, has the manual and the book a chapter a page, an index of the
+words and a search box, and the guides have pictures of the programs
+1.3.0 added.
+
+Changed:
+
+- SatTrack and the library's `GP-DOWNLOAD` fetch AMSAT's orbital data from
+  orbdata.amsat.org, and the guides point there for the GP and TLE files.
+  The copy that comes with SatTrack is from 19 December 2026.
+- The host build's ADC can take as long as the chip's would
+  (`CALCFORTH_ADC_REALTIME`), for pictures and demonstrations.
 
 Fixed:
 
@@ -13,6 +25,8 @@ Fixed:
 - The Tracker's line in the Media menu was too long for the screen.
 - Chapter 4 of the book promised the questions the interpreter asks of each
   word, and then left them out.
+- A backtick key, written in bold, garbled a paragraph of the web browser's
+  guide.
 
 ## 1.3.0
 
