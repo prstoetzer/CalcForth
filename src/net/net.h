@@ -139,6 +139,9 @@ bool telnet_connected(void);
 void telnet_link_changed(bool up);
 
 /* HTTP (net_http.c) */
+/* the longest URL, with its query: GitHub sends release files from signed
+ * addresses of about 950 characters, and other file stores' are longer */
+#define HTTP_MAX_URL 1536
 int  http_open(const char *method, const char *url, const void *body, uint32_t blen, const char *ctype,
                cell *fid, int *status);
 int  http_last_status(void);

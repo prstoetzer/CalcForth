@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The updater (apps/lib/update.fs) over the test network: a release on the
-test servers, fetched over HTTPS with a redirect to another host as
-GitHub's are, certificates checked against the card's roots.pem, a download
-cut off half way and carried on with an HTTP range, and plain GET-URL.
+test servers, fetched over HTTPS with GitHub's two redirects (the second to
+a signed address of over 1,000 characters on another host, which answers
+618 if it comes cut short), certificates checked against the card's
+roots.pem, a download cut off half way and carried on with an HTTP range,
+and plain GET-URL.
 
     python3 update_net.py build/host-net/calcforth   (run.sh runs it, in its work folder)
 """
@@ -54,6 +56,11 @@ def ranges():
         return re.findall(r'RANGE (\S+) bytes=(\d+)-', f.read())
 
 
+def signed():   # the release files asked for at their signed addresses: name, length, answer
+    with open('servers.log') as f:
+        return [(n, int(l), a) for n, l, a in re.findall(r'ASSET (\S+) (\d+) (\S+)', f.read())]
+
+
 def main():
     rel = os.path.join(HERE, 'release')
     os.makedirs(rel, exist_ok=True)
@@ -73,6 +80,8 @@ def main():
     out = forth('TLS-CA? . UPDATE-CHECK . U-NEW# . U-KEEP# . TLS-CA? . CR\n'
                 'S" https://test.lan:8443/cut/" U-SOURCE PLACE  UPDATE-INSTALL 0<> . CR')
     check(out[0].split() == ['0', '0', '5', '1', '0'], 'the check, the roots for it only: %r' % out[0])
+    check(('calcforth-manifest.txt', 'ok') in [(n, a) for n, l, a in signed() if l > 1000],
+          'the list came from its long signed address: %r' % signed())
     check(out[1].split() == ['-1'], 'a download cut off is an error: %r' % out[1])
     part = [n for n in os.listdir(os.path.join(CARD, 'forth/update')) if n.endswith('.zip')]
     have = os.path.getsize(os.path.join(CARD, 'forth/update', part[0])) if part else 0
@@ -113,6 +122,8 @@ def main():
     check(out[2].split() == ['-1010'] and uc.read(CARD, 'dl/bad.bin') is None, 'the wrong SHA-256: %r' % out[2])
     check(out[3].split() == ['-1000', '404'], 'not found: %r' % out[3])
 
+    cut = [a for a in signed() if a[2] != 'ok']
+    check(not cut, 'no signed address came cut short (GitHub answers 618): %r' % cut)
     print('update over the air: %d passed, %d failed' % (passed, failed))
 
 

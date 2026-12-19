@@ -63,7 +63,7 @@ CREATE FAKES 640 ALLOT   0 VALUE #FAKES          \ 8 of: a key of 31, a file of 
       WEB-STATUS 404 = IF S" : not found" $+ THEN
       WEB-STATUS 429 = IF S" : too many requests, try later" $+ THEN
       WEB-STATUS 403 = IF S" : not allowed" $+ THEN
-      WEB-STATUS 500 >= IF S" : a fault at its end" $+ THEN ENDOF
+      WEB-STATUS 500 600 WITHIN IF S" : a fault at its end" $+ THEN ENDOF
     -322 OF S" No Wi-Fi: WIFI-SETUP at the prompt joins a network" $+ ENDOF
     -321 OF S" Wi-Fi could not connect" $+ ENDOF
     -320 OF S" The Wi-Fi network was not found" $+ ENDOF

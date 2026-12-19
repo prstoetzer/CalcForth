@@ -35,3 +35,12 @@ S" name=forth&x=1" S" application/x-www-form-urlencoded" S" http://test.lan:8080
 VARIABLE TOTAL  VARIABLE SUM
 : DRAIN ( fid -- ) >R 0 TOTAL ! 0 SUM ! BEGIN BUF 256 R@ READ-FILE THROW ?DUP WHILE DUP TOTAL +! 0 DO BUF I + C@ SUM +! LOOP REPEAT R> CLOSE-FILE THROW ;
 S" http://test.lan:8080/big" HTTP-GET THROW DRAIN TOTAL ? SUM ? CR
+.( --- long addresses, and redirects to a query ---) CR
+S" http://test.lan:8080/qredirect?x=1" HTTP-GET THROW HTTP-STATUS . CR SHOW
+S" http://test.lan:8080/next-redirect" HTTP-GET THROW HTTP-STATUS . CR SHOW
+S" http://test.lan:8080/long-redirect" HTTP-GET THROW HTTP-STATUS . CR SHOW
+.( too long: ) S" http://test.lan:8080/too-long-redirect" HTTP-GET . . CR
+CREATE LONGURL 700 ALLOT
+S" http://test.lan:8080/q?" LONGURL SWAP MOVE  LONGURL 23 + 600 CHAR c FILL
+.( long query: ) LONGURL 623 HTTP-GET THROW DRAIN TOTAL ? CR
+.( longer than any: ) LONGURL 2000 HTTP-GET . . CR

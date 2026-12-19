@@ -80,6 +80,11 @@ until the next one, which is what Undo puts back. The firmware fetched goes
 into the folder the SD-card UF2 loader shows; restart into the loader and
 choose it (or copy it to the Pico in BOOTSEL mode from a computer).
 
+With CalcForth 1.3.0 or 1.3.1 the check fails, saying "The server answered
+618": their firmware cut short the long address GitHub sends a release's
+files from. Put in 1.3.2's firmware (or a later one) by hand, as the first
+time, and the check works from then on.
+
 The serial transfers use the console's serial links, the USB-C port or the
 Pico's own USB port: on the computer, a terminal program that sends and
 receives files (Tera Term, SyncTERM, minicom with `lrzsz`, C-Kermit), or

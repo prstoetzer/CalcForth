@@ -1,5 +1,35 @@
 # Changes
 
+## 1.3.2
+
+Checking for updates over Wi-Fi failed with "The server answered 618".
+GitHub sends a release's files from a signed address of about 950
+characters, and the firmware cut it short, so GitHub refused the request.
+1.3.2's firmware follows addresses up to 1,535 characters long, and needs
+a little less memory than 1.3.1's did. Put it in by hand once (as the
+first time, or with the SD-card UF2 loader), since 1.3.0 and 1.3.1 cannot
+fetch it themselves; Check for updates then brings the apps up to date.
+
+Fixed:
+
+- Updates from GitHub, the apps and the firmware alike, failed with "The
+  server answered 618": a redirect's address was cut to 383 characters.
+- `HTTP-GET`, `HTTP-POST`, `HTTP-REQUEST`, `CURL` and `WGET` cut a URL
+  longer than 259 characters short, and asked for a different address.
+  They take 1,535 characters now, and refuse a longer URL with -317.
+- A redirect to an address too long to follow is refused with -317, not
+  followed cut short.
+- A redirect to another query of the same page (`?page=2`) lost the page's
+  name, and one to a path with a URL in its query
+  (`/login?next=https://...`) was refused. Redirects are resolved as
+  RFC 3986 says.
+- The web library called any answer of 500 or more "a fault at its end";
+  only 500 to 599 are.
+
+The network tests' servers now redirect as GitHub's do: twice, the second
+time to a signed address of over 1,100 characters on another host, which
+answers 618 if the address comes cut short.
+
 ## 1.3.1
 
 SatTrack fetches AMSAT's orbital data from orbdata.amsat.org, and a few

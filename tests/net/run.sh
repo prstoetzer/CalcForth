@@ -31,6 +31,9 @@ check() { # name file pattern...
 check "Wi-Fi, DNS, ping, NTP" t1.out "-319 -320 0" "connected to CalcLab" "0 10.77.0.1" "^-311" "4 sent, 4 received" "^0 20"
 "$FORTH" -q tcp_udp_http.fs < /dev/null > t2.out 2>&1 || true
 check "TCP, UDP, HTTP" t2.out "> HELLO FORTH" "-312 0" "udp:321cba" "chunk two is longer" "query was a=1&b=two" "^-317 0" "^201" "204800 26112000"
+check "redirects to a query, and to a path with a URL in its query" t2.out "query redirect followed: moved=yes" "query was next=https://x.test/y"
+check "long addresses, as GitHub's" t2.out "long redirect followed, query of 1100 characters" "too long: -317 0" "long query: 612" "longer than any: -317 0"
+if grep -q "CUT REDIRECT FOLLOWED" servers.log; then echo "FAIL a redirect cut short was followed"; fails=$((fails+1)); fi
 "$FORTH" -q https_include.fs < /dev/null > t3.out 2>&1 || true
 check "HTTPS, certificates, INCLUDE" t3.out "name=forth&x=1" "204800 26112000" "^-316" "Hello from the network" "^144" "HTTP status 404"
 printf 'S" CalcLab" S" forth2012" WIFI-CONNECT THROW\nINCLUDE weather.fs\nS" 38.90" S" -77.04" LOCATION WEATHER\n' > w.fs

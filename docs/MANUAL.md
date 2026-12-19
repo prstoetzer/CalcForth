@@ -879,7 +879,7 @@ for every start (section 5), as a line such as `S" America/New_York" TZ` in
 | `S>NUMBER?` | ( c-addr u -- d flag ) | convert a string with the interpreter's rules |
 | `COMPILE-ONLY` | ( -- ) | mark the last word compile-only |
 | `+TO` name | ( n -- ) | add to a `VALUE` |
-| `VERSION$` | ( -- c-addr u ) | the firmware's version, as `1.3.1` |
+| `VERSION$` | ( -- c-addr u ) | the firmware's version, as `1.3.2` |
 | `FIRMWARE$` | ( -- c-addr u ) | which firmware this is: `calcforth-pico.uf2`, `calcforth-pico2.uf2` or `calcforth-pico2w.uf2` (`calcforth-host` on a computer) |
 | `>BASE64` | ( c-addr u buf -- buf u2 ) | bytes as base64 (RFC 4648) into buf, which needs 4 characters for each 3 bytes or part of 3 |
 | `BASE64>` | ( c-addr u buf -- buf u2 ) | base64 text back to bytes (3 for each 4 characters at most); spaces and line ends are passed over; u2 is -1 if it is not base64 |
@@ -1045,12 +1045,15 @@ the keyboard keeps working, and Brk or Ctrl-C ends the wait with ior -28.
 | `WGET` url [file] | ( -- ) | save a URL to the SD card (the name defaults to the last part of the URL) |
 | `INCLUDE` url | ( -- ) | load Forth source from the web; `INCLUDED` and `REQUIRE` accept URLs too |
 
-URLs start with `http://` or `https://`; redirects are followed, and chunked
-and fixed-length bodies are decoded as they are read. A request for a missing
-page still gives a file id with the error page; check `HTTP-STATUS`. `CURL`
-and `WGET` report the status themselves, and `INCLUDE` refuses anything but
-a 2xx answer. Text from the web is UTF-8; `CURL` shows accented letters and
-common punctuation, and `?` for the rest.
+URLs start with `http://` or `https://` and may be up to 1,535 characters
+long, the query included (a longer one is refused with -317). Redirects are
+followed, up to five of them, to addresses as long (GitHub sends release
+files from signed ones of about 950 characters); one longer is refused, not
+followed cut short. Chunked and fixed-length bodies are decoded as they are
+read. A request for a missing page still gives a file id with the error
+page; check `HTTP-STATUS`. `CURL` and `WGET` report the status themselves,
+and `INCLUDE` refuses anything but a 2xx answer. Text from the web is UTF-8;
+`CURL` shows accented letters and common punctuation, and `?` for the rest.
 
 ```forth
 INCLUDE https://example.org/forth/tools.fs
@@ -1194,7 +1197,7 @@ A connection needs about 28 KB of RAM while it is open. The errors:
 | -314 | timed out |
 | -315 | TLS handshake failed |
 | -316 | certificate not trusted, or for another name |
-| -317 | HTTP failure: bad URL, bad answer, or too many redirects |
+| -317 | HTTP failure: bad or too long URL, bad answer, or too many redirects |
 | -318 | out of network memory or connections |
 | -319 | Wi-Fi password rejected |
 | -320 | Wi-Fi network not found |

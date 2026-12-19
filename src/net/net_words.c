@@ -483,9 +483,29 @@ static void w_udp_receive(void) { /* ( c-addr u fileid -- u2 ipaddr port ior ) *
 
 /* ---------------- HTTP ---------------- */
 
+/* One buffer serves every HTTP word: the client copies the URL before it
+ * does anything else, and only one word runs at a time. A URL too long for
+ * it is an error, not a shorter URL that goes somewhere else: it becomes
+ * "", which the client refuses as it does any other bad URL (and so drops
+ * the headers set for the request), or NULL from url_text. */
+static char url_buf[HTTP_MAX_URL];
+
+static const char *url_text(const char *s, cell n) {
+    if (n < 0) n = 0;
+    if ((size_t)n >= sizeof url_buf) return NULL;
+    memcpy(url_buf, s, (size_t)n);
+    url_buf[n] = 0;
+    return url_buf;
+}
+
+static const char *url_arg(void) { /* ( c-addr u -- ) */
+    cell n = pop();
+    const char *url = url_text((const char *)pop(), n);
+    return url ? url : "";
+}
+
 static void w_http_get(void) { /* ( c-addr u -- fileid ior ) */
-    static char url[512];
-    snprintf(url, sizeof url, "%s", str_arg());
+    const char *url = url_arg();
     cell fid;
     int status;
     int r = http_open("GET", url, NULL, 0, NULL, &fid, &status);
@@ -494,8 +514,8 @@ static void w_http_get(void) { /* ( c-addr u -- fileid ior ) */
 }
 
 static void w_http_post(void) { /* ( body u type u url u -- fileid ior ) */
-    static char url[512], type[80];
-    snprintf(url, sizeof url, "%s", str_arg());
+    static char type[80];
+    const char *url = url_arg();
     snprintf(type, sizeof type, "%s", str_arg());
     cell n = pop();
     const void *body = (const void *)pop();
@@ -516,9 +536,9 @@ static void w_http_header(void) { /* ( c-addr u -- ) a header line, "Name: value
 }
 
 static void w_http_request(void) { /* ( body u type u url u method u -- fileid ior ) */
-    static char url[512], type[80], method[16];
+    static char type[80], method[16];
     snprintf(method, sizeof method, "%s", str_arg());
-    snprintf(url, sizeof url, "%s", str_arg());
+    const char *url = url_arg();
     snprintf(type, sizeof type, "%s", str_arg());
     cell n = pop();
     const void *body = (const void *)pop();
@@ -600,11 +620,22 @@ static int open_url(const char *url, cell *fid, int *status) {
     return http_open("GET", url, NULL, 0, NULL, fid, status);
 }
 
+/* the next word in the input, as a URL */
+static const char *url_word(void) {
+    char *s;
+    cell n = parse_name(&s);
+    if (!n) forth_throw(ERR_ZERO_NAME);
+    const char *url = url_text(s, n);
+    if (!url) {
+        static char msg[48];
+        snprintf(msg, sizeof msg, "URL longer than %u characters", (unsigned)(sizeof url_buf - 1));
+        forth_throw_msg(ERR_HTTP, msg);
+    }
+    return url;
+}
+
 static void w_curl(void) {
-    const char *u = parse_arg();
-    if (!u) forth_throw(ERR_ZERO_NAME);
-    static char url[512];
-    snprintf(url, sizeof url, "%s", u);
+    const char *url = url_word();
     cell fid;
     int status;
     int r = open_url(url, &fid, &status);
@@ -631,23 +662,26 @@ static void w_curl(void) {
 }
 
 static void w_wget(void) {
-    const char *u = parse_arg();
-    if (!u) forth_throw(ERR_ZERO_NAME);
-    static char url[512], file[256];
-    snprintf(url, sizeof url, "%s", u);
+    const char *url = url_word();
+    static char file[256];
     const char *f = parse_arg();
     if (f)
         snprintf(file, sizeof file, "%s", f);
     else {
         /* the last part of the path, without any query */
-        static char tmp[512];
-        snprintf(tmp, sizeof tmp, "%s", url);
-        char *q = strpbrk(tmp, "?#");
-        if (q) *q = 0;
-        char *p = strstr(tmp, "://");
-        p = p ? strchr(p + 3, '/') : NULL;
-        char *last = p ? strrchr(p, '/') + 1 : NULL;
-        snprintf(file, sizeof file, "%s", last && *last ? last : "index.html");
+        const char *end = url + strcspn(url, "?#");
+        const char *p = strstr(url, "://");
+        p = p && p < end ? memchr(p + 3, '/', (size_t)(end - (p + 3))) : NULL;
+        const char *last = NULL;
+        for (const char *c = p; c && c < end; c++)
+            if (*c == '/') last = c + 1;
+        size_t len = last ? (size_t)(end - last) : 0;
+        if (len >= sizeof file) len = sizeof file - 1;
+        if (len) {
+            memcpy(file, last, len);
+            file[len] = 0;
+        } else
+            snprintf(file, sizeof file, "index.html");
     }
     if (!fs_ready()) forth_throw(ERR_NO_MEDIA);
     cell fid;

@@ -3,12 +3,48 @@
 the cf0 TAP link (10.77.0.1).  DNS answers test.lan and pool.ntp.org with
 10.77.0.1; NTP, HTTP (8080), HTTPS (8443 RSA, 8444 ECDSA), a TCP line echo
 (7007) and a UDP echo (7008) run in threads until killed."""
-import base64, json, os, socket, ssl, struct, threading, time, http.server, socketserver, sys
+import base64, hashlib, json, os, socket, ssl, struct, threading, time, http.server, socketserver, sys
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAMES = {b"test.lan": "10.77.0.1", b"pool.ntp.org": "10.77.0.1", b"time.test": "10.77.0.1", b"api.open-meteo.com": "10.77.0.1",
          b"assets.test": "10.77.0.1"}
 RELEASE = os.path.join(HERE, "release")   # files for the updater's checks (update_net.py makes them)
+TAG = "v9.9.9"   # the release that "latest" leads to
+
+
+def asset_id(name):   # GitHub names a release file's blob by a UUID, not by its name
+    h = hashlib.sha256(name.encode()).hexdigest()
+    return "%s-%s-%s-%s-%s" % (h[:8], h[8:12], h[12:16], h[16:20], h[20:32])
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def signed_query(name):
+    """The query of a release file's address as GitHub gives it: a storage
+    signature and a JWT, so the address is about 1,100 characters long
+    (GitHub's are 900 to 960).  Without all of it GitHub answers 618."""
+    q = lambda t: urllib.parse.quote(t, safe="")
+    claims = {"iss": "github.com", "aud": "release-assets.test", "key": "key1", "exp": 1798000000,
+              "nbf": 1797999700, "path": "releaseassetproduction.blob.test", "name": name, "pad": "x" * 200}
+    body = b64url(json.dumps(claims, separators=(",", ":")).encode())
+    head = b64url(b'{"alg":"HS256","typ":"JWT"}')
+    jwt = "%s.%s.%s" % (head, body, b64url(hashlib.sha256(body.encode()).digest()))
+    return "&".join([
+        "sp=r", "sv=2018-11-09", "sr=b", "spr=https", "se=2026-12-19T12%3A00%3A00Z",
+        "rscd=attachment%3B+filename%3D" + q(name), "rsct=application%2Foctet-stream",
+        "skoid=00000000-0000-4000-8000-000000000001", "sktid=00000000-0000-4000-8000-000000000002",
+        "skt=2026-12-19T11%3A00%3A00Z", "ske=2026-12-19T13%3A00%3A00Z", "sks=b", "skv=2018-11-09",
+        "sig=" + q(base64.b64encode(hashlib.sha256(name.encode()).digest()).decode()), "jwt=" + jwt,
+        "response-content-disposition=attachment%3B%20filename%3D" + q(name),
+        "response-content-type=application%2Foctet-stream"])
+
+
+def signed_url(name):
+    return ("https://assets.test:8443/github-production-release-asset/123456789/%s?%s"
+            % (asset_id(name), signed_query(name)))
 
 
 def dns():
@@ -145,11 +181,30 @@ class H(http.server.BaseHTTPRequestHandler):
                     b'"current":{"time":"2026-12-09T02:00","interval":900,"temperature_2m":-3.4,'
                     b'"relative_humidity_2m":87,"wind_speed_10m":12.25,"weather_code":61}}')
             self.send(200, body, "application/json")
-        elif p.startswith("/release/latest/download/"):   # as GitHub does: to another host
+        elif p.startswith("/release/latest/download/"):   # as GitHub does: to the newest release,
             name = p.rsplit("/", 1)[1]
-            self.send(302, b"", extra=[("Location", "https://assets.test:8443/assets/" + name)])
+            self.send(302, b"", extra=[("Location", "https://test.lan:8443/release/download/%s/%s" % (TAG, name))])
+        elif p.startswith("/release/download/%s/" % TAG):   # then to a signed address on another host
+            self.send(302, b"", extra=[("Location", signed_url(p.rsplit("/", 1)[1]))])
+        elif p.startswith("/github-production-release-asset/"):
+            self.signed_asset(p)
+        elif p == "/qredirect?x=1":   # a redirect to another query of the same path
+            self.send(302, b"", extra=[("Location", "?moved=yes")])
+        elif p == "/qredirect?moved=yes":
+            self.send(200, b"query redirect followed: moved=yes\r\n")
+        elif p == "/next-redirect":   # a path whose query holds a URL
+            self.send(302, b"", extra=[("Location", "/q?next=https://x.test/y")])
+        elif p.startswith("/long-redirect"):   # a redirect longer than the old 512-byte buffers
+            self.send(302, b"", extra=[("Location", "/long-target?" + "a" * 1100)])
+        elif p.startswith("/long-target?"):
+            self.send(200, b"long redirect followed, query of %d characters\r\n" % len(p.split("?", 1)[1]))
+        elif p == "/too-long-redirect":   # one longer than CalcForth follows: not to be followed cut short
+            self.send(302, b"", extra=[("Location", "/hello.txt?" + "b" * 1600)])
+        elif p.startswith("/hello.txt?"):
+            print("CUT REDIRECT FOLLOWED", len(p), flush=True)
+            self.send(200, b"a cut redirect was followed\r\n")
         elif p.startswith("/assets/"):
-            self.asset(p.rsplit("/", 1)[1])
+            self.asset(p.split("?", 1)[0].rsplit("/", 1)[1])
         elif p.startswith("/cut/"):   # says the whole length, sends half, and hangs up
             data = self.release_file(p.rsplit("/", 1)[1])
             if data is None:
@@ -164,6 +219,24 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send(200, ("query was " + p[3:] + "\r\n").encode())
         else:
             self.send(404, b"not found\r\n")
+
+    def signed_asset(self, p):   # GitHub's release-assets host: the whole signed address, or 618
+        path, _, query = p.partition("?")
+        names = os.listdir(RELEASE) if os.path.isdir(RELEASE) else []
+        name = next((n for n in names if asset_id(n) == path.rsplit("/", 1)[1]), None)
+        if name is None:
+            return self.send(404, b"not found\r\n")
+        if query != signed_query(name):
+            print("ASSET %s %d 618" % (name, len(p)), flush=True)
+            body = b"jwt:jwt-not-provided"
+            self.send_response(618, "jwt:jwt-not-provided")
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        print("ASSET %s %d ok" % (name, len(p)), flush=True)
+        self.asset(name)
 
     def release_file(self, name):
         path = os.path.join(RELEASE, os.path.basename(name))
